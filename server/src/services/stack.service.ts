@@ -1,7 +1,14 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, mapStack } from 'src/dtos/stack.dto.js';
+import {
+  StackCreateDto,
+  StackResponseDto,
+  StackSearchDto,
+  StackUpdateDto,
+  StackViewDto,
+  mapStack,
+} from 'src/dtos/stack.dto.js';
 import { Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { findOrFail } from 'src/utils/misc.js';
@@ -28,10 +35,18 @@ export class StackService extends BaseService {
     return mapStack(stack, { auth });
   }
 
-  async get(auth: AuthDto, id: string): Promise<StackResponseDto> {
+  async get(auth: AuthDto, id: string, view: StackViewDto = {}): Promise<StackResponseDto> {
     await this.requireAccess({ auth, permission: Permission.StackRead, ids: [id] });
-    const stack = await this.findOrFail(id);
-    return mapStack(stack, { auth });
+    if (view.albumId) {
+      await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [view.albumId] });
+    }
+    const stack = await findOrFail(() => this.stackRepository.getById(id, view), 'Asset stack');
+    if (stack.assets.length === 0) throw new BadRequestException('No visible assets in stack');
+    // Never return a primary ID that is outside the readable album/filter scope.
+    const primaryAssetId = stack.assets.some((asset) => asset.id === stack.primaryAssetId)
+      ? stack.primaryAssetId
+      : stack.assets.toSorted((a, b) => a.id.localeCompare(b.id))[0].id;
+    return mapStack({ ...stack, primaryAssetId }, { auth });
   }
 
   async update(auth: AuthDto, id: string, dto: StackUpdateDto): Promise<StackResponseDto> {

@@ -115,4 +115,28 @@ assert ok('GET','/timeline/libraries',token=readerToken)==[]
 assert ok('GET','/albums/'+album['id'],token=readerToken)['assetCount']==0
 assert ok('GET',photo,token=ownerToken)['id']==assetId
 print('PASS: actual revocation blocks subsequent files and metadata immediately; owner remains allowed',flush=True)
+# Revision 3: exercise the actual stack endpoints and album timeline together.
+sql(f"DELETE FROM partner WHERE \"sharedById\"='{owner['id']}' AND \"sharedWithId\"='{reader['id']}';")
+childId=str(uuid.uuid4())
+sql(f"INSERT INTO asset (id, \"ownerId\", type, \"originalPath\", \"fileCreatedAt\", \"fileModifiedAt\", \"localDateTime\", checksum, \"checksumAlgorithm\", \"originalFileName\") VALUES ('{childId}','{owner['id']}','IMAGE','/tmp/immich-acl-smoke.png',now(),now(),now(),decode('{uuid.uuid4().hex}12345678','hex'),'sha1','stack-child.png'); INSERT INTO asset_exif (\"assetId\", \"fileSizeInByte\") VALUES ('{childId}',68);")
+stackAlbum=ok('POST','/albums',{'albumName':'HTTP stack album','assetIds':[assetId,childId]},ownerToken)
+stack=ok('POST','/stacks',{'assetIds':[assetId,childId]},ownerToken)
+query='?albumId='+stackAlbum['id']+'&withStacked=true'
+counts=ok('GET','/timeline/buckets'+query,token=ownerToken)
+assert sum(int(b['count']) for b in counts)==1,counts
+bucket=ok('GET','/timeline/bucket'+query+'&timeBucket='+counts[0]['timeBucket'],token=ownerToken)
+assert bucket['id']==[assetId] and bucket['stack']==[[stack['id'],'2']],bucket
+filtered=ok('GET','/stacks/'+stack['id']+'?albumId='+stackAlbum['id']+'&excludedLibraryIds='+library['id'],token=ownerToken)
+assert filtered['primaryAssetId']==childId and [a['id'] for a in filtered['assets']]==[childId],filtered
+ok('PUT',accessPath,{'userIds':[reader['id']]},adminToken)
+partial=ok('GET','/stacks/'+stack['id']+'?albumId='+stackAlbum['id'],token=readerToken)
+assert partial['primaryAssetId']==assetId and [a['id'] for a in partial['assets']]==[assetId],partial
+denied('PATCH','/stacks/'+stack['id'],{'primaryAssetId':childId},readerToken)
+denied('DELETE','/stacks/'+stack['id'],token=readerToken)
+ok('PUT',accessPath,{'userIds':[]},adminToken)
+denied('GET','/stacks/'+stack['id'],token=readerToken)
+ok('DELETE','/stacks/'+stack['id'],token=ownerToken)
+counts=ok('GET','/timeline/buckets'+query,token=ownerToken)
+assert sum(int(b['count']) for b in counts)==2,counts
+print('PASS: actual stack create/read/unstack, grouped album timeline, filter fallback and read-only grants/revocation',flush=True)
 print('HTTP SMOKE TEST PASSED',flush=True)

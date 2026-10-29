@@ -34,6 +34,7 @@ import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { albumStackAssets } from 'src/utils/album-stack.js';
 import {
   anyUuid,
   asUuid,
@@ -789,6 +790,7 @@ export class AssetRepository {
   @GenerateSql({ params: [{}, { user: { id: DummyValue.UUID } }] })
   async getTimeBuckets(options: TimeBucketOptions, auth: AuthDto): Promise<TimeBucketItem[]> {
     return this.db
+      .with('album_stack_assets', () => albumStackAssets(options, auth))
       .with('asset', (qb) =>
         qb
           .selectFrom('asset')
@@ -828,7 +830,12 @@ export class AssetRepository {
               .where('album_asset.albumId', '=', asUuid(options.albumId!)),
           )
           .$if(!!options.personId, (qb) => hasPeople(qb, [options.personId!]))
-          .$if(!!options.withStacked, (qb) =>
+          .$if(!!options.withStacked && !!options.albumId, (qb) =>
+            qb.where('asset.id', 'in', (eb) =>
+              eb.selectFrom('album_stack_assets').select('id').where('position', '=', 1),
+            ),
+          )
+          .$if(!!options.withStacked && !options.albumId, (qb) =>
             qb
               .leftJoin('stack', (join) =>
                 join.onRef('stack.id', '=', 'asset.stackId').onRef('stack.primaryAssetId', '=', 'asset.id'),
@@ -866,6 +873,7 @@ export class AssetRepository {
   getTimeBucket(timeBucket: string, options: TimeBucketOptions, auth: AuthDto) {
     const order = options.order ?? 'desc';
     const query = this.db
+      .with('album_stack_assets', () => albumStackAssets(options, auth))
       .with('cte', (qb) =>
         qb
           .selectFrom('asset')
@@ -951,7 +959,17 @@ export class AssetRepository {
             }),
           )
           .$if(options.isFavorite !== undefined, (qb) => qb.where('asset.isFavorite', '=', options.isFavorite!))
-          .$if(!!options.withStacked, (qb) =>
+          .$if(!!options.withStacked && !!options.albumId, (qb) =>
+            qb
+              .innerJoin('album_stack_assets', 'album_stack_assets.id', 'asset.id')
+              .where('album_stack_assets.position', '=', 1)
+              .select(
+                sql`case when asset."stackId" is not null and album_stack_assets."assetCount" > 1 then array[asset."stackId"::text, album_stack_assets."assetCount"::text] end`.as(
+                  'stack',
+                ),
+              ),
+          )
+          .$if(!!options.withStacked && !options.albumId, (qb) =>
             qb
               .where((eb) =>
                 eb.not(

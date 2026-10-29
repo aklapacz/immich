@@ -3,6 +3,9 @@ import z from 'zod';
 import { Stack } from 'src/database.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import { LibraryFilterSchema } from 'src/dtos/library-filter.dto.js';
+
+export class StackViewDto extends createZodDto(LibraryFilterSchema.extend({ albumId: z.uuidv4().optional() })) {}
 
 const StackSearchSchema = z
   .object({

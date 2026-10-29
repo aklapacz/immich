@@ -4,9 +4,11 @@ Dieser Fork enthaelt individuelle Anpassungen auf Basis von **Immich v3.3.5**
 (Upstream-Commit `8303cb117e197c700332b33b61b45314c9cc5bb4`).
 
 Entwicklungszweig: `custom/library-access`.
-Versionsmarkierung: `v3.3.5-library-access.2`.
+Versionsmarkierung: `v3.3.5-library-access.3`.
 
 ## Funktionen
+
+- Fotostapel in Alben mit sicherem Ersatz-Hauptfoto und Aktionen zum Stapeln/Aufloesen eigener Fotos.
 
 - Benutzerbezogener Bibliotheksfilter in Fotoansichten und deren Unterseiten.
 - Administratoren verwalten die Zugriffsfreigaben externer Bibliotheken.
@@ -23,7 +25,7 @@ Bereits durchgefuehrte Pruefungen: [deployment/library-access/VALIDATION.md](dep
 Im Repository mit Docker ausfuehren:
 
 ```sh
-docker build -f Dockerfile.library-filter -t immich-local/immich-server:v3.3.5-library-access.2 .
+docker build -f Dockerfile.library-filter -t immich-local/immich-server:v3.3.5-library-access.3 .
 ```
 
 Das Repository enthaelt Quellcode, Tests und Installationsskripte. Das

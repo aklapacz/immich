@@ -79,18 +79,18 @@ describe(StackService.name, () => {
     it('should require stack.read permissions', async () => {
       await expect(sut.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
+      expect(mocks.access.stack.checkReadAccess).toHaveBeenCalled();
       expect(mocks.stack.getById).not.toHaveBeenCalled();
     });
 
     it('should fail if stack could not be found', async () => {
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set(['stack-id']));
+      mocks.access.stack.checkReadAccess.mockResolvedValue(new Set(['stack-id']));
       mocks.stack.getById.mockResolvedValue(void 0);
 
       await expect(sut.get(authStub.admin, 'stack-id')).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.getById).toHaveBeenCalledWith('stack-id');
+      expect(mocks.access.stack.checkReadAccess).toHaveBeenCalled();
+      expect(mocks.stack.getById).toHaveBeenCalledWith('stack-id', {});
     });
 
     it('should get stack', async () => {
@@ -101,7 +101,7 @@ describe(StackService.name, () => {
         .asset(asset, (builder) => builder.exif())
         .build();
 
-      mocks.access.stack.checkOwnerAccess.mockResolvedValue(new Set([stack.id]));
+      mocks.access.stack.checkReadAccess.mockResolvedValue(new Set([stack.id]));
       mocks.stack.getById.mockResolvedValue(getForStack(stack));
 
       await expect(sut.get(auth, stack.id)).resolves.toEqual({
@@ -109,8 +109,8 @@ describe(StackService.name, () => {
         primaryAssetId: primaryAsset.id,
         assets: [expect.objectContaining({ id: primaryAsset.id }), expect.objectContaining({ id: asset.id })],
       });
-      expect(mocks.access.stack.checkOwnerAccess).toHaveBeenCalled();
-      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id);
+      expect(mocks.access.stack.checkReadAccess).toHaveBeenCalled();
+      expect(mocks.stack.getById).toHaveBeenCalledWith(stack.id, {});
     });
   });
 

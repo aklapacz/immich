@@ -18,6 +18,7 @@ import {
 } from '$lib/managers/timeline-manager/internal/search-support.svelte';
 import { WebsocketSupport } from '$lib/managers/timeline-manager/internal/websocket-support.svelte';
 import { userPreferencesManager } from '$lib/managers/user-preferences-manager.svelte';
+import { handlePromiseError } from '$lib/utils';
 import { updateStackedAssetInTimeline } from '$lib/utils/actions';
 import { CancellableTask } from '$lib/utils/cancellable-task';
 import {
@@ -125,15 +126,18 @@ export class TimelineManager extends VirtualScrollManager {
         AssetsUnarchive: (assets) => this.upsertAssets(assets),
         AlbumRemoveAssets: ({ assetIds, albumIds }) => {
           if (this.#options.albumId && albumIds.includes(this.#options.albumId)) {
+            if (this.#refreshAlbumStacks()) return;
             this.removeAssets(assetIds);
           }
         },
         StackCreate: (stack) => {
+          if (this.#refreshAlbumStacks()) return;
           if (this.#options.withStacked) {
             updateStackedAssetInTimeline(this, stack);
           }
         },
         StackDelete: ({ assets }) => {
+          if (this.#refreshAlbumStacks()) return;
           if (!this.#options.withStacked) {
             return;
           }
@@ -144,6 +148,7 @@ export class TimelineManager extends VirtualScrollManager {
           this.upsertAssets(assets.map((asset) => toTimelineAsset(asset)));
         },
         StackUpdate: (stack) => {
+          if (this.#refreshAlbumStacks()) return;
           if (!this.#options.withStacked) {
             return;
           }
@@ -305,11 +310,19 @@ export class TimelineManager extends VirtualScrollManager {
     this.updateViewportGeometry(false);
   }
 
-  async updateOptions(options: TimelineManagerOptions) {
+  #refreshAlbumStacks() {
+    if (!this.#options.albumId || !this.#options.withStacked) return false;
+    // Only the server knows which members belong to this album and its filters.
+    // Do not insert the entire global stack from an event into an album.
+    handlePromiseError(this.updateOptions(this.#options, true));
+    return true;
+  }
+
+  async updateOptions(options: TimelineManagerOptions, force = false) {
     if (options.deferInit) {
       return;
     }
-    if (this.#options !== TimelineManager.#INIT_OPTIONS && isEqual(this.#options, options)) {
+    if (!force && this.#options !== TimelineManager.#INIT_OPTIONS && isEqual(this.#options, options)) {
       return;
     }
 

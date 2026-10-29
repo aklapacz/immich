@@ -76,6 +76,7 @@ export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
     },
 
     stack: {
+      checkReadAccess: vitest.fn().mockResolvedValue(new Set()),
       checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
     },
 

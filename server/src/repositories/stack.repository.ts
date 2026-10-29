@@ -2,23 +2,37 @@ import { Injectable } from '@nestjs/common';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import type { ExpressionBuilder, Insertable, Kysely, Updateable } from 'kysely';
+import type { StackViewDto } from 'src/dtos/stack.dto.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { asUuid, withDefaultVisibility } from 'src/utils/database.js';
-import { requestLibraryAccess } from 'src/utils/library-access.js';
+import { requestAlbumAssetAccess, requestLibraryAccess } from 'src/utils/library-access.js';
+import { libraryFilterExpression } from 'src/utils/library-filter.js';
 
 export interface StackSearch {
   ownerId: string;
   primaryAssetId?: string;
 }
 
-const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false) => {
+const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false, view?: StackViewDto) => {
   return jsonArrayFrom(
     eb
       .selectFrom('asset')
       .where(requestLibraryAccess('asset'))
+      .$if(!!view, (qb) => qb.where(requestAlbumAssetAccess()).where(libraryFilterExpression(view!)))
+      .$if(!!view?.albumId, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('album_asset')
+              .select('assetId')
+              .whereRef('album_asset.assetId', '=', 'asset.id')
+              .where('album_asset.albumId', '=', asUuid(view!.albumId!)),
+          ),
+        ),
+      )
       .selectAll('asset')
       .innerJoinLateral(
         (eb) =>
@@ -148,11 +162,11 @@ export class StackRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
-  getById(id: string) {
+  getById(id: string, view?: StackViewDto) {
     return this.db
       .selectFrom('stack')
       .selectAll()
-      .select((eb) => withAssets(eb, true))
+      .select((eb) => withAssets(eb, true, view))
       .where('id', '=', asUuid(id))
       .executeTakeFirst();
   }

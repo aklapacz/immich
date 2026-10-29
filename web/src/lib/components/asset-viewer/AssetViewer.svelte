@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { browser } from '$app/environment';
   import { focusTrap } from '$lib/actions/focus-trap';
   import { shortcuts } from '$lib/actions/shortcut';
@@ -118,13 +119,13 @@
     isPlayingOriginalVideo = value;
   };
 
-  const refreshStack = async () => {
+  const refreshStack = async (stackId = asset.stack?.id) => {
     if (authManager.isSharedLink || !withStacked) {
       return;
     }
 
-    if (asset.stack) {
-      stack = await getStack({ id: asset.stack.id });
+    if (stackId) {
+      stack = await getStack({ id: stackId, albumId: album?.id, ...libraryFilterManager.options });
     }
 
     if (!stack?.assets.some(({ id }) => id === asset.id)) {
@@ -161,7 +162,7 @@
 
   const onStackCreate = (createdStack: StackResponseDto) => {
     if (createdStack.assets.map((a) => a.id).includes(asset.id)) {
-      stack = createdStack;
+      handlePromiseError(refreshStack(createdStack.id));
     }
   };
 
@@ -170,11 +171,7 @@
       return;
     }
 
-    stack = updatedStack;
-    if (!stack.assets.map((a) => a.id).includes(asset.id)) {
-      // current asset was removed from stack, go to primary
-      cursor.current = stack.assets[0];
-    }
+    handlePromiseError(refreshStack(updatedStack.id));
   };
 
   const onPersonThumbnailReady = async ({ id: personId }: { id: string }) => {

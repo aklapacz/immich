@@ -29,6 +29,21 @@ describe('TimelineManager', () => {
     vi.resetAllMocks();
   });
 
+  it.each(['StackCreate', 'StackUpdate', 'StackDelete'] as const)(
+    'reloads album membership after %s without inserting out-of-album stack members',
+    async (event) => {
+      sdkMock.getTimeBuckets.mockResolvedValue([]);
+      const manager = new TimelineManager();
+      await manager.updateOptions({ albumId: 'album', withStacked: true });
+      const callsBefore = sdkMock.getTimeBuckets.mock.calls.length;
+      const assets = assetFactory.buildList(2);
+      eventManager.emit(event, { id: 'stack', primaryAssetId: assets[0].id, assets });
+      await vi.waitFor(() => expect(sdkMock.getTimeBuckets.mock.calls.length).toBeGreaterThan(callsBefore));
+      expect(await getAssets(manager)).toEqual([]);
+      manager.destroy();
+    },
+  );
+
   it('keeps excluded libraries out of live updates while allowing uploads and other libraries', async () => {
     sdkMock.getTimeBuckets.mockResolvedValue([]);
     const manager = new TimelineManager();

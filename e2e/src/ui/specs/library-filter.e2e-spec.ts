@@ -1,7 +1,82 @@
 import { expect, test } from '@playwright/test';
-import { createDefaultTimelineConfig, generateTimelineData, getAlbum, getAsset } from '../generators/timeline';
+import { createDefaultTimelineConfig, generateTimelineData, getAlbum, getAsset, toColumnarFormat } from '../generators/timeline';
 import { setupBaseMockApiRoutes } from '../mock-network/base-network';
 import { setupTimelineMockApiRoutes, TimelineTestContext } from '../mock-network/timeline-network';
+
+test('creates, opens and dissolves a stack inside an album', async ({ context, page }) => {
+  const ownerId = '11111111-1111-4111-8111-111111111111';
+  const stackId = '55555555-5555-4555-8555-555555555555';
+  await setupBaseMockApiRoutes(context, ownerId);
+  const data = generateTimelineData({ ownerId, months: [{ year: 2024, month: 12, distribution: 'sparse', pattern: 'single-day' }] });
+  const assets = [...data.buckets.values()].flat().slice(0, 2);
+  data.album.assetIds = assets.map((asset) => asset.id);
+  const state = new TimelineTestContext();
+  state.adminId = ownerId;
+  await setupTimelineMockApiRoutes(context, data, { albumAdditions: [], assetDeletions: [], assetArchivals: [], assetFavorites: [] }, state);
+  await context.route('**/api/timeline/libraries', (route) => route.fulfill({ json: [] }));
+  await context.route('**/api/albums/*/map-markers*', (route) => route.fulfill({ json: [] }));
+  let stacked = false;
+  let stackRequests = 0;
+  let unstackRequests = 0;
+  const stack = () => ({ id: stackId, primaryAssetId: assets[0].id, assets: assets.map((asset) => getAsset(data, asset.id)!) });
+  await context.route('**/api/stacks', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON().assetIds.toSorted()).toEqual(assets.map((asset) => asset.id).toSorted());
+      stackRequests++;
+      stacked = true;
+      await route.fulfill({ json: stack() });
+    } else {
+      unstackRequests++;
+      stacked = false;
+      await route.fulfill({ status: 204 });
+    }
+  });
+  await context.route(`**/api/stacks/${stackId}*`, (route) => route.fulfill({ json: stack() }));
+  await context.route('**/api/timeline/buckets?*', (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('withStacked')).toBe('true');
+    return route.fulfill({ json: [{ timeBucket: '2024-12-01', count: stacked ? 1 : 2 }] });
+  });
+  await context.route('**/api/timeline/bucket?*', (route) => {
+    const response = toColumnarFormat(stacked ? [assets[0]] : assets);
+    if (stacked) response.stack = [[stackId, '2']];
+    return route.fulfill({ json: response });
+  });
+  for (const asset of assets) {
+    await context.route(`**/api/assets/${asset.id}`, (route) => route.fulfill({ json: {
+      ...getAsset(data, asset.id), stack: stacked ? { id: stackId, primaryAssetId: assets[0].id, assetCount: 2 } : null,
+    } }));
+  }
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`/albums/${data.album.id}`);
+  await expect(page.locator('[data-thumbnail-focus-container]')).toHaveCount(2);
+  for (let index = 0; index < 2; index++) {
+    const thumbnail = page.locator('[data-thumbnail-focus-container]').nth(index);
+    await thumbnail.hover();
+    await thumbnail.getByRole('checkbox').click();
+  }
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByText('Stack', { exact: true }).click();
+  await expect.poll(() => stackRequests).toBe(1);
+  await expect(page.locator('[data-thumbnail-focus-container]')).toHaveCount(1);
+  const viewRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === `/api/stacks/${stackId}` && url.searchParams.get('albumId') === data.album.id;
+  });
+  await page.locator('[data-thumbnail-focus-container]').first().click();
+  await viewRequest;
+  await expect(page.locator('#stack-slideshow [data-thumbnail-focus-container]')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#stack-slideshow')).toHaveCount(0);
+  await page.locator('[data-thumbnail-focus-container]').first().hover();
+  await page.locator('[data-thumbnail-focus-container]').first().getByRole('checkbox').click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Un-stack', exact: true }).click();
+  await expect.poll(() => unstackRequests).toBe(1);
+  await expect(page.locator('[data-thumbnail-focus-container]')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
 
 test('shows photos after the asynchronous library filter loads and after reloading', async ({ context, page }) => {
   const ownerId = '11111111-1111-4111-8111-111111111111';

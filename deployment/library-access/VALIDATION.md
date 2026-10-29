@@ -61,3 +61,32 @@ Testinstallation verwendet werden. Testadresse: 127.0.0.1:2301.
   Bibliothek, anschliessender Entzug. Finales Testimage healthy.
 - Builds, TypeScript, Svelte und gezieltes ESLint bestanden.
 - Keine neue Datenbankmigration gegenueber Revision 1; bestehende Freigaben bleiben erhalten.
+
+## Revision 3: Fotostapel in Alben, 29.10.2026
+
+- Server/Web-Build, SDK-Build und beide TypeScript-Pruefungen bestanden.
+- Projekt-Svelte-Pruefung: 0 Fehler, 0 Warnungen. Gezielt geaenderte Server-/Webdateien
+  mit ESLint geprueft; bestehende defekte Web-Regel tscompat/tscompat wie zuvor
+  ausschliesslich fuer diesen Aufruf deaktiviert.
+- 31 Server-Unit-Tests fuer Stack- und TimelineService bestanden.
+- 55 Web-Tests fuer TimelineManager und Bibliotheksfilter bestanden. Neue
+  Ereignistests pruefen, dass Stapel-Ereignisse keine albumfremden Fotos einfuegen.
+- 25 Datenbanktests fuer Albumstapel, Bibliotheksrechte/-filter und Timeline bestanden.
+  Neue Faelle: Zusammenfassung ueber Monatsgrenzen, fehlendes/ausgeblendetes
+  Hauptfoto, sichere Ersatz-ID, korrekte sichtbare Stapelanzahl, einzelnes sichtbares
+  Foto ohne Stapelsymbol, automatische Albumleser, geteilte Alben und Rechteentzug.
+- 18 Browser-Tests bestanden. Der neue Test fuehrt Auswahl, Stapeln, gruppierte
+  Anzeige, Oeffnen mit albumgebundener Stapelabfrage und Aufloesen komplett aus.
+  Anfaengliche Testanpassungen betrafen eine veraltete lokale Portkonfiguration,
+  erst bei Hover sichtbare Auswahlknopfe und den englischen Menutext „Un-stack“.
+- HTTP-Smoke gegen das fertige Image mit echten Testanmeldungen bestanden:
+  bisherige ACL-/Album-/Downloadfaelle plus Stapelerstellung, gruppierte Timeline,
+  Filter-Ersatzfoto, auf erlaubte Albumfotos begrenzte Stapeldetails, fehlende
+  Aenderungsrechte fuer Leser, sofortiger Entzug und Aufloesen durch Besitzer.
+  Die Partnerschaft aus einem vorherigen Fixture wird vor dem Stapeltest entfernt,
+  damit dieser unabhaengig reine Bibliotheksrechte prueft.
+- Keine neue Migration. Testinstallation verwendet eine separate leere Datenbank,
+  synthetische PNG und kuenstliche Benutzer. Keine Produktionsaktivierung erfolgt.
+- Neues Image: immich-local/immich-server:v3.3.5-library-access.3.
+- Image-ID: sha256:a1fa89f1e698b96f2564ad0b046399258bcd47e48a5c368d5c19ead24d861f24.
+- Finaler Testcontainer healthy; immich-healthcheck erfolgreich, keine Schemaabweichung.

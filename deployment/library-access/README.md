@@ -1,9 +1,21 @@
 # Externe Bibliotheken: Zugriffsverwaltung, Immich v3.3.5
 
-Image: immich-local/immich-server:v3.3.5-library-access.2
+Image: immich-local/immich-server:v3.3.5-library-access.3
 Enthaelt Bibliotheksfilter Revision 5 einschliesslich aller Unterseiten.
 
 ## Bedienung
+
+Revision 3 ergaenzt Fotostapel in der Albenansicht. Im Album mehrere eigene
+Fotos auswaehlen und im Menue „Stapeln“ verwenden. Einen eigenen Stapel auswaehlen
+und „Stapel aufloesen“ verwenden, um ihn wieder zu trennen. Stapel gelten global:
+Diese Aenderungen wirken auch in der Fotoansicht und in anderen Alben.
+
+Im Album wird nur ein sichtbarer Vertreter je Stapel angezeigt. Fehlt das globale
+Hauptfoto im Album oder wird es ausgeblendet, dient ein sichtbares Foto als Ersatz.
+Stapelanzahl und geoeffnete Stapel enthalten nur berechtigte, nicht ausgeblendete
+Fotos dieses Albums. Ein einzelnes sichtbares Foto erscheint ohne Stapelsymbol.
+Bei der Auswahl eines Albumcovers und beim Hinzufuegen von Fotos bleiben die
+Einzelbilder auswaehlbar. Reine Betrachter koennen Stapel lesen, aber nicht aendern.
 
 Als Administrator: Verwaltung > Externe Bibliotheken > Bibliothek oeffnen > Benutzerzugriff.
 Alle aktiven Benutzer werden angezeigt. Einziges Recht: Zugriff gewaehren.
@@ -28,7 +40,7 @@ Sichtbar leere Alben werden nicht automatisch geloescht.
 In der bestehenden NAS-Root-Sitzung:
 
 ```sh
-sh /volume2/docker/immich/work/library-access-v3.3.5/install-library-access.sh
+sh /volume2/docker/immich/work/library-access-v3.3.5-stacks/install-library-access.sh
 ```
 
 Das Skript verifiziert das Image, sichert Konfiguration und die laufende

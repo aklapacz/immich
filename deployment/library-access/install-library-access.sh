@@ -1,14 +1,14 @@
 #!/bin/sh
 set -eu
 APP_DIR=/volume2/docker/immich
-PACKAGE_DIR="$APP_DIR/work/library-access-v3.3.5"
-IMAGE=immich-local/immich-server:v3.3.5-library-access.2
+PACKAGE_DIR="$APP_DIR/work/library-access-v3.3.5-stacks"
+IMAGE=immich-local/immich-server:v3.3.5-library-access.3
 [ "$(id -u)" = 0 ] || { echo 'Bitte als root in der administrativen NAS-Sitzung starten.' >&2; exit 1; }
 cd "$APP_DIR"
 grep -qx 'IMMICH_VERSION=v3.3.5' .env || { echo 'Dieses Paket benoetigt Immich v3.3.5.' >&2; exit 1; }
 CURRENT_IMAGE=$(docker inspect immich_server --format '{{.Config.Image}}')
 case "$CURRENT_IMAGE" in
-  ghcr.io/immich-app/immich-server:v3.3.5|immich-local/immich-server:v3.3.5-library-filter.[1-5]|immich-local/immich-server:v3.3.5-library-access.1|"$IMAGE") ;;
+  ghcr.io/immich-app/immich-server:v3.3.5|immich-local/immich-server:v3.3.5-library-filter.[1-5]|immich-local/immich-server:v3.3.5-library-access.[1-2]|"$IMAGE") ;;
   *) echo "Unerwartetes Server-Image: $CURRENT_IMAGE" >&2; exit 1 ;;
 esac
 cd "$PACKAGE_DIR"

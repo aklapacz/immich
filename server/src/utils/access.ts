@@ -405,7 +405,7 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.StackRead: {
-      return access.stack.checkOwnerAccess(auth.user.id, ids);
+      return access.stack.checkReadAccess(auth, ids);
     }
 
     case Permission.StackUpdate: {

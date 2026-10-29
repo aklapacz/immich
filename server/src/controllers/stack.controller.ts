@@ -3,7 +3,7 @@ import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { BulkIdsDto } from 'src/dtos/asset-ids.response.dto.js';
-import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto } from 'src/dtos/stack.dto.js';
+import { StackCreateDto, StackResponseDto, StackSearchDto, StackUpdateDto, StackViewDto } from 'src/dtos/stack.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { StackService } from 'src/services/stack.service.js';
@@ -56,8 +56,12 @@ export class StackController {
     description: 'Retrieve a specific stack by its ID.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getStack(@Auth() auth: AuthDto, @Param() { id }: UUIDParamDto): Promise<StackResponseDto> {
-    return this.service.get(auth, id);
+  getStack(
+    @Auth() auth: AuthDto,
+    @Param() { id }: UUIDParamDto,
+    @Query() query: StackViewDto,
+  ): Promise<StackResponseDto> {
+    return this.service.get(auth, id, query);
   }
 
   @Put(':id')

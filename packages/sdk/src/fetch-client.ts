@@ -7167,13 +7167,16 @@ export function deleteStack({ id }: {
 /**
  * Retrieve a stack
  */
-export function getStack({ id }: {
+export function getStack({ id, albumId, excludedLibraryIds, excludeUploads }: {
     id: string;
+    albumId?: string;
+    excludedLibraryIds?: string;
+    excludeUploads?: boolean;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: StackResponseDto;
-    }>(`/stacks/${encodeURIComponent(id)}`, {
+    }>(`/stacks/${encodeURIComponent(id)}${QS.query(QS.explode({ albumId, excludedLibraryIds, excludeUploads }))}`, {
         ...opts
     }));
 }

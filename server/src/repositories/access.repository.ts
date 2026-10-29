@@ -8,7 +8,12 @@ import { AlbumUserRole, AssetVisibility, UserStatus } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
-import { albumContentAccess, libraryAccessPolicy, requestLibraryAccess } from 'src/utils/library-access.js';
+import {
+  albumContentAccess,
+  assetReadPolicy,
+  libraryAccessPolicy,
+  requestLibraryAccess,
+} from 'src/utils/library-access.js';
 
 class ActivityAccess {
   constructor(private db: Kysely<DB>) {}
@@ -445,6 +450,27 @@ class SessionAccess {
 }
 class StackAccess {
   constructor(private db: Kysely<DB>) {}
+
+  async checkReadAccess(auth: AuthDto, stackIds: Set<string>) {
+    if (stackIds.size === 0 || auth.sharedLink) return new Set<string>();
+    return this.db
+      .selectFrom('stack')
+      .select('stack.id')
+      .where('stack.id', 'in', [...stackIds])
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('asset')
+            .select('asset.id')
+            .whereRef('asset.stackId', '=', 'stack.id')
+            .where('asset.deletedAt', 'is', null)
+            .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+            .where(assetReadPolicy(auth)),
+        ),
+      )
+      .execute()
+      .then((stacks) => new Set(stacks.map((stack) => stack.id)));
+  }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
