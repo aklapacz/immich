@@ -10,6 +10,7 @@ import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 import { withTags } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export type WorkflowStepUpsert = Omit<Insertable<WorkflowStepTable>, 'workflowId' | 'order'>;
 
@@ -180,6 +181,7 @@ export class WorkflowRepository {
   getForAssetV1(assetId: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select((eb) => [
         ...columns.workflowAssetV1,

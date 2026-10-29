@@ -1,9 +1,11 @@
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation';
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { page } from '$app/state';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
+  import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
   import ControlAppBar from '$lib/components/shared-components/ControlAppBar.svelte';
   import GalleryViewer from '$lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import SearchBar from '$lib/components/shared-components/search-bar/SearchBar.svelte';
@@ -70,6 +72,7 @@
     // we want this to *only* be reactive on `terms`
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     terms;
+    JSON.stringify(libraryFilterManager.options);
     untrack(() => handlePromiseError(onSearchQueryUpdate()));
   });
 
@@ -393,6 +396,7 @@
           <div class="mx-auto w-full max-w-2xl pe-2">
             <SearchBar grayTheme={false} />
           </div>
+          <LibraryFilter />
         </ControlAppBar>
       </div>
     {/if}

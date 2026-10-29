@@ -3,12 +3,18 @@ import type { Kysely } from 'kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export class TrashRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   getDeletedIds(): AsyncIterableIterator<{ id: string }> {
-    return this.db.selectFrom('asset').select(['id']).where('status', '=', AssetStatus.Deleted).stream();
+    return this.db
+      .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
+      .select(['id'])
+      .where('status', '=', AssetStatus.Deleted)
+      .stream();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })

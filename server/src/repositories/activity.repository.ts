@@ -8,6 +8,7 @@ import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { asUuid, dummy } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export interface ActivitySearch {
   albumId?: string;
@@ -35,7 +36,7 @@ export class ActivityRepository {
         (join) => join.onTrue(),
       )
       .select((eb) => eb.fn.toJson('user').as('user'))
-      .leftJoin('asset', 'asset.id', 'activity.assetId')
+      .leftJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'activity.assetId'))
       .$if(!!userId, (qb) => qb.where('activity.userId', '=', userId!))
       .$if(assetId === null, (qb) => qb.where('assetId', 'is', null))
       .$if(!!assetId, (qb) => qb.where('activity.assetId', '=', assetId!))
@@ -81,7 +82,7 @@ export class ActivityRepository {
         eb.fn.countAll<number>().filterWhere('activity.isLiked', '=', true).as('likes'),
       ])
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'activity.userId').on('user.deletedAt', 'is', null))
-      .leftJoin('asset', 'asset.id', 'activity.assetId')
+      .leftJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'activity.assetId'))
       .$if(!!assetId, (qb) => qb.where('activity.assetId', '=', assetId!))
       .where('activity.albumId', '=', albumId)
       .where(({ or, and, eb }) =>

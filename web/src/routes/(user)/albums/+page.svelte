@@ -47,7 +47,6 @@
     ownedAlbums={data.albums}
     sharedAlbums={data.sharedAlbums}
     userSettings={$albumViewSettings}
-    allowEdit
     {searchQuery}
     bind:albumGroupIds={albumGroups}
   >

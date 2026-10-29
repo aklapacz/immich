@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import {
   AddUsersDto,
   AlbumResponseDto,
@@ -19,6 +20,8 @@ import { AlbumAssetCount, AlbumInfoOptions } from 'src/repositories/album.reposi
 import { BaseService } from 'src/services/base.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { libraryAccessContext } from 'src/utils/library-access.js';
+import { hasLibraryFilter } from 'src/utils/library-filter.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
@@ -57,14 +60,29 @@ export class AlbumService extends BaseService {
       albumMetadata[metadata.albumId] = metadata;
     }
 
+    const previewRows =
+      hasLibraryFilter(rest) || !!libraryAccessContext.getStore()
+        ? await this.albumRepository.getFilteredPreviews(
+            albums.map((album) => album.id),
+            rest,
+          )
+        : undefined;
+    const previews = previewRows ? new Map(previewRows.map((item) => [item.albumId, item])) : undefined;
     return albums.map((album) => ({
       ...mapAlbum(album),
       sharedLinks: undefined,
+      ...(album.albumUsers && album.albumUsers.every(({ user }) => user.id !== ownerId) && { shared: true }),
       startDate: asDateTimeString(albumMetadata[album.id]?.startDate ?? undefined),
       endDate: asDateTimeString(albumMetadata[album.id]?.endDate ?? undefined),
       assetCount: albumMetadata[album.id]?.assetCount ?? 0,
       // lastModifiedAssetTimestamp is only used in mobile app, please remove if not need
       lastModifiedAssetTimestamp: asDateTimeString(albumMetadata[album.id]?.lastModifiedAssetTimestamp ?? undefined),
+      ...(previews && {
+        assetCount: previews.get(album.id)?.assetCount ?? 0,
+        albumThumbnailAssetId: previews.get(album.id)?.thumbnailId ?? null,
+        startDate: asDateTimeString(previews.get(album.id)?.startDate ?? undefined),
+        endDate: asDateTimeString(previews.get(album.id)?.endDate ?? undefined),
+      }),
     }));
   }
 
@@ -74,6 +92,9 @@ export class AlbumService extends BaseService {
     const album = await this.findOrFail(id, auth.user.id, { withAssets: false });
     const [albumMetadataForIds] = await this.albumRepository.getMetadataForIds([album.id]);
 
+    const preview = libraryAccessContext.getStore()
+      ? await this.albumRepository.getFilteredPreviews([id], {}).then((rows) => rows[0])
+      : undefined;
     const hasSharedUsers = album.albumUsers && album.albumUsers.length > 1;
     const hasSharedLink = album.sharedLinks && album.sharedLinks.length > 0;
     const isShared = hasSharedUsers || hasSharedLink;
@@ -84,18 +105,23 @@ export class AlbumService extends BaseService {
       endDate: asDateTimeString(albumMetadataForIds?.endDate ?? undefined),
       assetCount: albumMetadataForIds?.assetCount ?? 0,
       lastModifiedAssetTimestamp: asDateTimeString(albumMetadataForIds?.lastModifiedAssetTimestamp ?? undefined),
+      ...(libraryAccessContext.getStore() && { albumThumbnailAssetId: preview?.thumbnailId ?? null }),
+      ...(album.albumUsers.every(({ user }) => user.id !== auth.user.id) && {
+        shared: true,
+        sharedLinks: undefined,
+      }),
       contributorCounts: isShared ? await this.albumRepository.getContributorCounts(album.id) : undefined,
     };
   }
 
-  async getMapMarkers(auth: AuthDto, id: string): Promise<MapMarkerResponseDto[]> {
+  async getMapMarkers(auth: AuthDto, id: string, filter?: LibraryFilterDto): Promise<MapMarkerResponseDto[]> {
     await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [id] });
 
     if (auth.sharedLink && !auth.sharedLink.showExif) {
       return [];
     }
 
-    return this.mapRepository.getAlbumMapMarkers(id);
+    return this.mapRepository.getAlbumMapMarkers(id, filter);
   }
 
   async create(auth: AuthDto, dto: CreateAlbumDto): Promise<AlbumResponseDto> {

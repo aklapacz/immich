@@ -55,6 +55,7 @@ import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
+import { LibraryUserTable } from 'src/schema/tables/library-user.table.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
 import { MemoryAssetAuditTable } from 'src/schema/tables/memory-asset-audit.table.js';
 import { MemoryAssetTable } from 'src/schema/tables/memory-asset.table.js';
@@ -129,6 +130,7 @@ export class ImmichDatabase {
     GeodataPlacesTable,
     IntegrityReportTable,
     LibraryTable,
+    LibraryUserTable,
     MemoryTable,
     MemoryAuditTable,
     MemoryAssetTable,
@@ -246,6 +248,7 @@ export interface DB {
   integrity_report: IntegrityReportTable;
 
   library: LibraryTable;
+  library_user: LibraryUserTable;
 
   memory: MemoryTable;
   memory_audit: MemoryAuditTable;

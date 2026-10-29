@@ -651,6 +651,8 @@ export class TimelineManager extends VirtualScrollManager {
 
   isExcluded(asset: TimelineAsset) {
     return (
+      (this.#options.excludeUploads === true && asset.libraryId === null) ||
+      (!!asset.libraryId && !!this.#options.excludedLibraryIds?.split(',').includes(asset.libraryId)) ||
       isMismatched(this.#options.visibility, asset.visibility) ||
       isMismatched(this.#options.isFavorite, asset.isFavorite) ||
       isMismatched(this.#options.isTrashed, asset.isTrashed) ||

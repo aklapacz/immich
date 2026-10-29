@@ -4,11 +4,13 @@ import { Memory } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseSchema, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
+import { LibraryFilterSchema } from 'src/dtos/library-filter.dto.js';
 import { AssetOrderWithRandomSchema, MemoryType, MemoryTypeSchema } from 'src/enum.js';
 import { isoDateToDate, isoDatetimeToDate, nonEmptyPartial, stringToBool } from 'src/validation.js';
 
 const MemorySearchSchema = z
   .object({
+    ...LibraryFilterSchema.shape,
     id: z.uuidv4().optional().describe('Memory ID'),
     type: MemoryTypeSchema.optional(),
     for: isoDateToDate.optional().describe('Filter by date'),

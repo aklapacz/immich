@@ -28,3 +28,7 @@ vite.config.js.timestamp-*
 .devcontainer/.env*
 *.tsbuildinfo
 *.tsbuildInfo
+
+# Generated customization exports (source files remain versioned)
+/deployment/library-filter.patch
+/deployment/library-access/library-access.patch

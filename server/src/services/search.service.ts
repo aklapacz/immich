@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { LRUMap } from 'mnemonist';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { AssetMapOptions, AssetResponseDto, MapAsset, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -36,7 +37,8 @@ export class SearchService extends BaseService {
   private embeddingCache = new LRUMap<string, string>(100);
 
   async searchPerson(auth: AuthDto, dto: SearchPeopleDto): Promise<PersonResponseDto[]> {
-    const people = await this.personRepository.getByName(auth.user.id, dto.name, { withHidden: dto.withHidden });
+    const { name, ...options } = dto;
+    const people = await this.personRepository.getByName(auth.user.id, name, options);
     return people.map((person) => mapPerson(person));
   }
 
@@ -45,8 +47,8 @@ export class SearchService extends BaseService {
     return places.map((place) => mapPlaces(place));
   }
 
-  async getExploreData(auth: AuthDto) {
-    const options = { maxFields: 12, minAssetsPerField: 5 };
+  async getExploreData(auth: AuthDto, filter?: LibraryFilterDto) {
+    const options = { maxFields: 12, minAssetsPerField: 5, ...filter };
 
     const cities = await this.assetRepository.getAssetIdByCity(auth.user.id, options);
     const cityAssets = await this.assetRepository.getByIdsWithAllRelationsButStacks(
@@ -55,7 +57,7 @@ export class SearchService extends BaseService {
     );
     const cityItems = cityAssets.map((asset) => ({ value: asset.exifInfo!.city!, data: mapAsset(asset, { auth }) }));
 
-    const recents = await this.assetRepository.getRecentlyCreatedAssetIds(auth.user.id, options.maxFields);
+    const recents = await this.assetRepository.getRecentlyCreatedAssetIds(auth.user.id, options.maxFields, filter);
     const recentAssets = await this.assetRepository.getByIdsWithAllRelationsButStacks(
       recents.items.map((item) => item.data),
       auth.user.id,
@@ -197,9 +199,9 @@ export class SearchService extends BaseService {
     return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
   }
 
-  async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {
+  async getAssetsByCity(auth: AuthDto, filter: LibraryFilterDto = {}): Promise<AssetResponseDto[]> {
     const userIds = await this.getUserIdsToSearch(auth);
-    const assets = await this.searchRepository.getAssetsByCity(userIds);
+    const assets = await this.searchRepository.getAssetsByCity(userIds, filter);
     return assets.map((asset) => mapAsset(asset));
   }
 
@@ -248,6 +250,8 @@ export class SearchService extends BaseService {
       {
         filter,
         withExif: dto.withExif,
+        excludedLibraryIds: dto.excludedLibraryIds,
+        excludeUploads: dto.excludeUploads,
         withPeople: dto.withPeople,
         withStacked: dto.withStacked,
         order: dto.orderBy,
@@ -260,7 +264,10 @@ export class SearchService extends BaseService {
 
   private async searchStatisticsV3(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     const { filter, scope } = await this.resolveSearchScopeV3(auth, dto);
-    return this.searchRepository.searchStatisticsV3({ filter }, scope);
+    return this.searchRepository.searchStatisticsV3(
+      { filter, excludedLibraryIds: dto.excludedLibraryIds, excludeUploads: dto.excludeUploads },
+      scope,
+    );
   }
 
   private async searchRandomV3(auth: AuthDto, dto: RandomSearchDto): Promise<AssetResponseDto[]> {
@@ -270,6 +277,8 @@ export class SearchService extends BaseService {
       {
         filter,
         withExif: dto.withExif,
+        excludedLibraryIds: dto.excludedLibraryIds,
+        excludeUploads: dto.excludeUploads,
         withPeople: dto.withPeople,
         withStacked: dto.withStacked,
       },
@@ -292,7 +301,13 @@ export class SearchService extends BaseService {
     // no cursor until a rank-aware pagination strategy for smart search is decided
     const { items } = await this.searchRepository.searchSmartV3(
       { take: dto.size },
-      { filter, withExif: dto.withExif, embedding },
+      {
+        filter,
+        withExif: dto.withExif,
+        excludedLibraryIds: dto.excludedLibraryIds,
+        excludeUploads: dto.excludeUploads,
+        embedding,
+      },
       scope,
     );
 

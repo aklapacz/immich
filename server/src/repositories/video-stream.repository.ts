@@ -9,6 +9,7 @@ import {
   VideoStreamVariantTable,
 } from 'src/schema/tables/video-stream.table.js';
 import { withAudioStream, withVideoFormat, withVideoPackets, withVideoStream } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 @Injectable()
 export class VideoStreamRepository {
@@ -55,7 +56,9 @@ export class VideoStreamRepository {
   getExpiredSessions() {
     return this.db
       .selectFrom('video_stream_session')
-      .innerJoin('asset', 'asset.id', 'video_stream_session.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'video_stream_session.assetId'),
+      )
       .select(['video_stream_session.id', 'asset.ownerId'])
       .where('video_stream_session.expiresAt', '<=', new Date())
       .execute();
@@ -75,6 +78,7 @@ export class VideoStreamRepository {
   async getForMainPlaylist(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .where('asset.id', '=', id)
       .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
@@ -88,6 +92,7 @@ export class VideoStreamRepository {
   async getForMediaPlaylist(id: string, sessionId: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .innerJoin('video_stream_session', 'asset.id', 'video_stream_session.assetId')
       .where('asset.id', '=', id)
@@ -104,6 +109,7 @@ export class VideoStreamRepository {
   async getForTranscoding(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .where('asset.id', '=', id)
       .leftJoin('asset_audio', 'asset.id', 'asset_audio.assetId')

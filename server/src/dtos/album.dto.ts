@@ -6,6 +6,7 @@ import { AlbumUser, AuthSharedLink } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { BulkIdErrorReasonSchema } from 'src/dtos/asset-ids.response.dto.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
+import { LibraryFilterSchema } from 'src/dtos/library-filter.dto.js';
 import { UserResponseSchema, mapUser } from 'src/dtos/user.dto.js';
 import { AlbumUserRole, AlbumUserRoleSchema, AssetOrder, AssetOrderSchema } from 'src/enum.js';
 import { asDateTimeString } from 'src/utils/date.js';
@@ -96,6 +97,7 @@ const UpdateAlbumSchema = z
 
 const GetAlbumsSchema = z
   .object({
+    ...LibraryFilterSchema.shape,
     id: z.uuidv4().optional().describe('Album ID'),
     name: z.string().optional().describe('Album name (exact match)'),
     isOwned: stringToBool

@@ -6,6 +6,13 @@ import { stringToBool } from 'src/validation.js';
 
 const TimeBucketQueryBaseSchema = z
   .object({
+    excludeUploads: stringToBool.optional().describe('Exclude assets in the internal Immich library'),
+    excludedLibraryIds: z
+      .string()
+      .max(4096)
+      .refine((value) => value.split(',').every((id) => z.uuidv4().safeParse(id).success), 'Invalid library IDs')
+      .optional()
+      .describe('Comma-separated library IDs to exclude from the timeline'),
     userId: z.uuidv4().optional().describe('Filter assets by specific user ID'),
     albumId: z.uuidv4().optional().describe('Filter assets belonging to a specific album'),
     personId: z.uuidv4().optional().describe('Filter assets containing a specific person (face recognition)'),

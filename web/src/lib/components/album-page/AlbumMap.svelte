@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import MapModal from '$lib/modals/MapModal.svelte';
@@ -7,7 +8,7 @@
   import { getAlbumMapMarkers, type AlbumResponseDto, type MapMarkerResponseDto } from '@immich/sdk';
   import { IconButton, modalManager } from '@immich/ui';
   import { mdiMapOutline } from '@mdi/js';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -20,8 +21,18 @@
   let returnToMap = $state(false);
   let mapMarkers: MapMarkerResponseDto[] = $state([]);
 
-  onMount(async () => {
-    mapMarkers = await loadMapMarkers();
+  $effect(() => {
+    void libraryFilterManager.options;
+    let cancelled = false;
+    untrack(() => {
+      void loadMapMarkers().then((markers) => {
+        if (!cancelled) mapMarkers = markers;
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelable?.abort();
+    };
   });
 
   onDestroy(() => {
@@ -45,7 +56,7 @@
     try {
       return await getAlbumMapMarkers({ ...authManager.params, id: album.id }, { signal: cancelable.signal });
     } catch (error) {
-      handleError(error, $t('errors.something_went_wrong'));
+      if ((error as Error)?.name !== 'AbortError') handleError(error, $t('errors.something_went_wrong'));
       return [];
     }
   };

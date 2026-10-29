@@ -10,6 +10,7 @@ import { AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { asUuid } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export interface UserListFilter {
   id?: string;
@@ -232,7 +233,9 @@ export class UserRepository {
   getUserStats() {
     return this.db
       .selectFrom('user')
-      .leftJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'user.id').on('asset.deletedAt', 'is', null))
+      .leftJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.ownerId', '=', 'user.id').on('asset.deletedAt', 'is', null),
+      )
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select(['user.id as userId', 'user.name as userName', 'user.quotaSizeInBytes'])
       .select((eb) => [
@@ -314,6 +317,7 @@ export class UserRepository {
         quotaUsageInBytes: (eb) =>
           eb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
             .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('asset_exif.fileSizeInByte'), eb.lit(0)).as('usage'))
             .where('asset.libraryId', 'is', null)

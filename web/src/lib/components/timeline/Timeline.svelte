@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isLibraryFilterPage, libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import Thumbnail from '$lib/components/assets/thumbnail/Thumbnail.svelte';
@@ -25,7 +26,7 @@
   import { getTimes, type ScrubberListener } from '$lib/utils/timeline-util';
   import { type AlbumResponseDto, type PersonResponseDto, type UserResponseDto } from '@immich/sdk';
   import { DateTime } from 'luxon';
-  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { UpdatePayload } from 'vite';
 
   interface Props {
@@ -87,7 +88,14 @@
 
   timelineManager = new TimelineManager();
   onDestroy(() => timelineManager.destroy());
-  $effect(() => options && void timelineManager.updateOptions(options));
+  let previousLibraryFilter: string | undefined;
+  $effect(() => {
+    const filter = isLibraryFilterPage(page.url.pathname) ? libraryFilterManager.options : {};
+    const key = JSON.stringify(filter);
+    if (previousLibraryFilter !== undefined && previousLibraryFilter !== key) untrack(() => assetInteraction.clear());
+    previousLibraryFilter = key;
+    if (options) void timelineManager.updateOptions({ ...options, ...filter });
+  });
 
   let scrollableElement: HTMLElement | undefined = $state();
   let timelineElement: HTMLElement | undefined = $state();

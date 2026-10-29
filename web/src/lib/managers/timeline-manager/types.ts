@@ -16,6 +16,7 @@ export type AssetDescriptor = { id: string };
 export type Direction = 'earlier' | 'later';
 
 export type TimelineAsset = {
+  libraryId?: string | null;
   id: string;
   ownerId: string;
   tags?: string[];

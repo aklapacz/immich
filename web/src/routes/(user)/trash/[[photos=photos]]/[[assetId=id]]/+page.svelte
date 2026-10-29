@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { goto } from '$app/navigation';
   import empty3Url from '$lib/assets/empty-3.svg';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
@@ -40,7 +41,9 @@
     return;
   };
 
-  const { Empty, RestoreAll } = $derived(getTrashActions($t, timelineManager?.assetCount ?? 0));
+  const { Empty, RestoreAll } = $derived(
+    getTrashActions($t, libraryFilterManager.active ? 0 : (timelineManager?.assetCount ?? 0)),
+  );
 </script>
 
 {#if featureFlagsManager.value.trash}

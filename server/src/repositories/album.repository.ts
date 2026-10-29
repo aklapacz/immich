@@ -11,6 +11,7 @@ import {
 } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { columns } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
@@ -19,6 +20,8 @@ import { DB } from 'src/schema/index.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { asUuid, dummy, withDefaultVisibility } from 'src/utils/database.js';
+import { albumContentAccess, requestAlbumAssetAccess } from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 
 export interface AlbumAssetCount {
   albumId: string;
@@ -57,6 +60,7 @@ const withAssets = (eb: ExpressionBuilder<DB, 'album'>) => {
     .selectFrom((eb) =>
       eb
         .selectFrom('asset')
+        .where(requestAlbumAssetAccess('asset'))
         .selectAll('asset')
         .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
         .select((eb) =>
@@ -84,6 +88,29 @@ const isAlbumOwned = (ownerId: string) => (eb: ExpressionBuilder<DB, 'album'>) =
 
 @Injectable()
 export class AlbumRepository {
+  async getFilteredPreviews(ids: string[], filter: LibraryFilterDto) {
+    if (ids.length === 0) return [];
+    return this.db
+      .selectFrom('asset')
+      .where(requestAlbumAssetAccess('asset'))
+      .$call(withDefaultVisibility)
+      .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+      .innerJoin('album', 'album.id', 'album_asset.albumId')
+      .where('asset.deletedAt', 'is', null)
+      .where('album_asset.albumId', 'in', ids)
+      .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
+      .select('album_asset.albumId as albumId')
+      .select((eb) => [
+        sql<number>`${eb.fn.count('asset.id')}::int`.as('assetCount'),
+        sql<string>`coalesce(max(asset.id::text) filter (where asset.id = album."albumThumbnailAssetId"), (array_agg(asset.id order by asset."fileCreatedAt" desc, asset.id))[1]::text)`.as(
+          'thumbnailId',
+        ),
+        eb.fn.min('asset.fileCreatedAt').as('startDate'),
+        eb.fn.max('asset.fileCreatedAt').as('endDate'),
+      ])
+      .groupBy('album_asset.albumId')
+      .execute();
+  }
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   @GenerateSql({ params: [DummyValue.UUID, { withAssets: true }, DummyValue.UUID] })
@@ -107,13 +134,18 @@ export class AlbumRepository {
       .selectFrom('album')
       .selectAll('album')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
+      .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .where(requestAlbumAssetAccess())
       .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('album_user')
-            .whereRef('album_user.albumId', '=', 'album.id')
-            .where('album_user.userId', '=', ownerId),
-        ),
+        eb.or([
+          albumContentAccess(ownerId),
+          eb.exists(
+            eb
+              .selectFrom('album_user')
+              .whereRef('album_user.albumId', '=', 'album.id')
+              .where('album_user.userId', '=', ownerId),
+          ),
+        ]),
       )
       .where('album_asset.assetId', '=', assetId)
       .where('album.deletedAt', 'is', null)
@@ -133,13 +165,18 @@ export class AlbumRepository {
       .selectFrom('album')
       .select('album.id')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
+      .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .where(requestAlbumAssetAccess())
       .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('album_user')
-            .whereRef('album_user.albumId', '=', 'album.id')
-            .where('album_user.userId', '=', ownerId),
-        ),
+        eb.or([
+          albumContentAccess(ownerId),
+          eb.exists(
+            eb
+              .selectFrom('album_user')
+              .whereRef('album_user.albumId', '=', 'album.id')
+              .where('album_user.userId', '=', ownerId),
+          ),
+        ]),
       )
       .where('album_asset.assetId', 'in', assetIds)
       .where('album.deletedAt', 'is', null)
@@ -168,6 +205,7 @@ export class AlbumRepository {
     return (
       this.db
         .selectFrom('asset')
+        .where(requestAlbumAssetAccess('asset'))
         .$call(withDefaultVisibility)
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
         .select('album_asset.albumId as albumId')
@@ -186,12 +224,17 @@ export class AlbumRepository {
   private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
     return this.db
       .selectFrom('album')
-      .innerJoin('album_user', (join) =>
+      .leftJoin('album_user', (join) =>
         join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
       )
       .where('album.deletedAt', 'is', null)
+      .where((eb) => eb.or([eb('album_user.userId', 'is not', null), albumContentAccess(ownerId)]))
       .$if(isOwned === true, (qb) => qb.where('album_user.role', '=', sql.lit(AlbumUserRole.Owner)))
-      .$if(isOwned === false, (qb) => qb.where('album_user.role', '!=', sql.lit(AlbumUserRole.Owner)))
+      .$if(isOwned === false, (qb) =>
+        qb.where((eb) =>
+          eb.or([eb('album_user.role', 'is', null), eb('album_user.role', '!=', sql.lit(AlbumUserRole.Owner))]),
+        ),
+      )
       .$if(isShared !== undefined, (qb) =>
         qb.where((eb) => {
           const isSharedAlbum = eb.or([
@@ -203,7 +246,8 @@ export class AlbumRepository {
             ),
             eb.exists(eb.selectFrom('shared_link').whereRef('shared_link.albumId', '=', 'album.id')),
           ]);
-          return isShared ? isSharedAlbum : eb.not(isSharedAlbum);
+          const visibleAsShared = eb.or([isSharedAlbum, eb('album_user.userId', 'is', null)]);
+          return isShared ? visibleAsShared : eb.not(visibleAsShared);
         }),
       );
   }
@@ -445,7 +489,7 @@ export class AlbumRepository {
   getContributorCounts(id: string) {
     return this.db
       .selectFrom('album_asset')
-      .innerJoin('asset', 'asset.id', 'assetId')
+      .innerJoin('asset', (join) => join.on(requestAlbumAssetAccess('asset')).onRef('asset.id', '=', 'assetId'))
       .where('asset.deletedAt', 'is', sql.lit(null))
       .where('album_asset.albumId', '=', id)
       .select('asset.ownerId as userId')

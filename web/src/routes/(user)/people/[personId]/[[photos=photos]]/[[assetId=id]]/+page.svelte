@@ -9,6 +9,8 @@
   import OnEvents from '$lib/components/OnEvents.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
+  import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
   import ControlAppBar from '$lib/components/shared-components/ControlAppBar.svelte';
   import ArchiveAction from '$lib/components/timeline/actions/ArchiveAction.svelte';
   import ChangeDate from '$lib/components/timeline/actions/ChangeDateAction.svelte';
@@ -67,7 +69,6 @@
 
   let { data }: Props = $props();
 
-  let numberOfAssets = $derived(data.statistics.assets);
   let person = $derived(data.person);
   const altNames = $derived([
     ...new Set(person.otherPeople.map(({ name }) => name).filter((name) => !!name && name !== person.name)),
@@ -75,6 +76,9 @@
   let thumbnailData = $derived(getPeopleThumbnailUrl(person));
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
+  let numberOfAssets = $derived(
+    libraryFilterManager.active ? (timelineManager?.assetCount ?? 0) : data.statistics.assets,
+  );
   const options = $derived({ visibility: AssetVisibility.Timeline, personId: data.person.id, withPartners: true });
 
   let viewMode: PersonPageViewMode = $state(PersonPageViewMode.VIEW_ASSETS);
@@ -516,6 +520,7 @@
     {#if viewMode === PersonPageViewMode.VIEW_ASSETS}
       <ControlAppBar backIcon={mdiArrowLeft} onClose={() => goto(previousRoute)}>
         {#snippet trailing()}
+          <LibraryFilter />
           <ActionButton action={Access} />
           <ContextMenuButton
             items={[SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, Favorite, Unfavorite]}

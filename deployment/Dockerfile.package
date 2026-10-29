@@ -1,0 +1,4 @@
+FROM ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6
+COPY server /usr/src/app/server/dist
+COPY web /build/www
+LABEL org.opencontainers.image.description="Immich v3.3.5 with library filters and administrator-managed external library access"

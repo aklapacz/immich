@@ -14,6 +14,7 @@ export const load = (async ({ url, params }) => {
     redirect(307, Route.memories());
   }
 
+  await memoryManager.refresh();
   await memoryManager.loading;
 
   const memory = await memoryManager.loadMemory(params.id);

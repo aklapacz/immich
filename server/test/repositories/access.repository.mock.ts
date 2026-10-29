@@ -27,6 +27,8 @@ export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
     },
 
     asset: {
+      checkLibraryGrant: vitest.fn().mockResolvedValue(new Set()),
+      checkLibraryPolicy: vitest.fn().mockImplementation((_userId, ids) => Promise.resolve(ids)),
       checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
       checkAlbumAccess: vitest.fn().mockResolvedValue(new Set()),
       checkPartnerAccess: vitest.fn().mockResolvedValue(new Set()),
@@ -38,6 +40,7 @@ export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
     },
 
     album: {
+      checkContentAccess: vitest.fn().mockResolvedValue(new Set()),
       checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
       checkSharedAlbumAccess: vitest.fn().mockResolvedValue(new Set()),
       checkSharedLinkAccess: vitest.fn().mockResolvedValue(new Set()),

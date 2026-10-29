@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type Kysely, type OrderByDirection, type Selectable, type ShallowDehydrateObject, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import z from 'zod';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
@@ -21,6 +22,8 @@ import {
   withExifInner,
   withSearchOrder,
 } from 'src/utils/database.js';
+import { requestLibraryAccess, withGrantedLibraries } from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
 
 export interface SearchAssetIdOptions {
@@ -120,7 +123,8 @@ export interface SearchPaginationOptions {
   size: number;
 }
 
-type BaseAssetSearchOptions = SearchDateOptions &
+type BaseAssetSearchOptions = LibraryFilterDto &
+  SearchDateOptions &
   SearchIdOptions &
   SearchExifOptions &
   SearchOrderOptions &
@@ -144,7 +148,7 @@ export interface AssetSearchScope {
   viewingUserId?: string;
 }
 
-export interface AssetSearchBuilderV3Options {
+export interface AssetSearchBuilderV3Options extends LibraryFilterDto {
   filter?: SearchFilter;
   withExif?: boolean;
   withFaces?: boolean;
@@ -153,7 +157,8 @@ export interface AssetSearchBuilderV3Options {
   order?: SearchOrder;
 }
 
-export type SmartSearchOptions = SearchDateOptions &
+export type SmartSearchOptions = LibraryFilterDto &
+  SearchDateOptions &
   SearchEmbeddingOptions &
   SearchExifOptions &
   SearchOneToOneRelationOptions &
@@ -364,7 +369,9 @@ export class SearchRepository {
         .with('cte', (qb) =>
           qb
             .selectFrom('asset_face')
-            .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+            .innerJoin('asset', (join) =>
+              join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'),
+            )
             .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
             .select([
               'asset_face.id',
@@ -427,17 +434,20 @@ export class SearchRepository {
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
-  getAssetsByCity(userIds: string[]) {
+  getAssetsByCity(userIds: string[], filter: LibraryFilterDto = {}) {
     return this.db
       .withRecursive('cte', (qb) => {
         const base = qb
           .selectFrom('asset_exif')
           .select(['city', 'assetId'])
-          .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-          .where('asset.ownerId', '=', anyUuid(userIds))
+          .innerJoin('asset', (join) =>
+            join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_exif.assetId'),
+          )
+          .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', anyUuid(userIds))))
           .where('asset.visibility', '=', AssetVisibility.Timeline)
           .where('asset.type', '=', AssetType.Image)
           .where('asset.deletedAt', 'is', null)
+          .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
           .orderBy('city')
           .limit(1);
 
@@ -449,11 +459,14 @@ export class SearchRepository {
               qb
                 .selectFrom('asset_exif')
                 .select(['city', 'assetId'])
-                .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-                .where('asset.ownerId', '=', anyUuid(userIds))
+                .innerJoin('asset', (join) =>
+                  join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_exif.assetId'),
+                )
+                .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', anyUuid(userIds))))
                 .where('asset.visibility', '=', AssetVisibility.Timeline)
                 .where('asset.type', '=', AssetType.Image)
                 .where('asset.deletedAt', 'is', null)
+                .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
                 .whereRef('asset_exif.city', '>', 'cte.city')
                 .orderBy('city')
                 .limit(1)
@@ -464,6 +477,7 @@ export class SearchRepository {
         return sql<{ city: string; assetId: string }>`(${base} union all ${recursive})`;
       })
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .innerJoin('cte', 'asset.id', 'cte.assetId')
       .select(columns.searchAsset)
@@ -598,8 +612,8 @@ export class SearchRepository {
       .selectFrom('asset_exif')
       .select(field)
       .distinctOn(field)
-      .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
-      .where('ownerId', '=', anyUuid(userIds))
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_exif.assetId'))
+      .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', anyUuid(userIds))))
       .where('visibility', '=', AssetVisibility.Timeline)
       .where('deletedAt', 'is', null)
       .where(field, 'is not', null)

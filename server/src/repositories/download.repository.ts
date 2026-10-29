@@ -4,10 +4,12 @@ import { InjectKysely } from 'nestjs-kysely';
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { anyUuid } from 'src/utils/database.js';
+import { requestAlbumAssetAccess, requestLibraryAccess } from 'src/utils/library-access.js';
 
 const builder = (db: Kysely<DB>) =>
   db
     .selectFrom('asset')
+    .where(requestLibraryAccess('asset'))
     .innerJoin('asset_exif', 'assetId', 'id')
     .select(['asset.id', 'asset.livePhotoVideoId', 'asset_exif.fileSizeInByte as size'])
     .where('asset.deletedAt', 'is', null);
@@ -26,6 +28,7 @@ export class DownloadRepository {
 
   downloadAlbumId(albumId: string) {
     return builder(this.db)
+      .where(requestAlbumAssetAccess())
       .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
       .where('album_asset.albumId', '=', albumId)
       .stream();

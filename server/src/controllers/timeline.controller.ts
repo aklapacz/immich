@@ -12,6 +12,12 @@ import { TimelineService } from 'src/services/timeline.service.js';
 export class TimelineController {
   constructor(private service: TimelineService) {}
 
+  @Get('libraries')
+  @Authenticated({ permission: Permission.AssetRead })
+  getTimelineLibraries(@Auth() auth: AuthDto) {
+    return this.service.getTimelineLibraries(auth);
+  }
+
   @Get('buckets')
   @Authenticated({ permission: Permission.AssetRead, sharedLink: true })
   @Endpoint({

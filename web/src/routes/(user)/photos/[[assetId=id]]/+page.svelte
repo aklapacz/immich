@@ -15,6 +15,7 @@
   import SetVisibilityAction from '$lib/components/timeline/actions/SetVisibilityAction.svelte';
   import AssetSelectControlBar from '$lib/components/timeline/AssetSelectControlBar.svelte';
   import Timeline from '$lib/components/timeline/Timeline.svelte';
+  import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
   import { AssetAction } from '$lib/constants';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -37,7 +38,16 @@
   import { t } from 'svelte-i18n';
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  const options = { visibility: AssetVisibility.Timeline, withStacked: true, withPartners: true };
+  let excludedLibraryIds = $state<string[]>([]);
+  let filterReady = $state(false);
+  const options = $derived({
+    visibility: AssetVisibility.Timeline,
+    withStacked: true,
+    withPartners: true,
+    excludedLibraryIds: excludedLibraryIds.filter((id) => id !== 'immich').join(',') || undefined,
+    excludeUploads: excludedLibraryIds.includes('immich') || undefined,
+    deferInit: !filterReady,
+  });
 
   let selectedAssets = $derived(assetMultiSelectManager.assets);
   let isLinkActionAvailable = $derived.by(() => {
@@ -89,27 +99,37 @@
   memoryManager.setFilters({ $for: DateTime.now().toISODate() });
 </script>
 
-<UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
-  <Timeline
-    enableRouting={true}
-    bind:timelineManager
-    {options}
-    assetInteraction={assetMultiSelectManager}
-    removeAction={AssetAction.ARCHIVE}
-    onEscape={handleEscape}
-    withStacked
-  >
-    {#if authManager.preferences.memories.enabled}
-      <ImageCarousel {items}>
-        {#snippet child(item)}
-          <MemoryCard {item} />
-        {/snippet}
-      </ImageCarousel>
-    {/if}
-    {#snippet empty()}
-      <EmptyPlaceholder text={$t('no_assets_message')} onClick={() => openFileUploadDialog()} class="mx-auto mt-10" />
-    {/snippet}
-  </Timeline>
+<UserPageLayout title={$t('photos')} hideNavbar={assetMultiSelectManager.selectionActive} scrollbar={false}>
+  {#snippet buttons()}
+    <LibraryFilter
+      onChange={(ids) => {
+        excludedLibraryIds = ids;
+        filterReady = true;
+      }}
+    />
+  {/snippet}
+  <div class="h-full" class:invisible={!filterReady}>
+    <Timeline
+      enableRouting={true}
+      bind:timelineManager
+      {options}
+      assetInteraction={assetMultiSelectManager}
+      removeAction={AssetAction.ARCHIVE}
+      onEscape={handleEscape}
+      withStacked
+    >
+      {#if authManager.preferences.memories.enabled && excludedLibraryIds.length === 0}
+        <ImageCarousel {items}>
+          {#snippet child(item)}
+            <MemoryCard {item} />
+          {/snippet}
+        </ImageCarousel>
+      {/if}
+      {#snippet empty()}
+        <EmptyPlaceholder text={$t('no_assets_message')} onClick={() => openFileUploadDialog()} class="mx-auto mt-10" />
+      {/snippet}
+    </Timeline>
+  </div>
 </UserPageLayout>
 
 {#if assetMultiSelectManager.selectionActive}

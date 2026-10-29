@@ -64,6 +64,7 @@ export const getAlbumsActions = ($t: MessageFormatter) => {
 export const getAlbumActions = ($t: MessageFormatter, album: AlbumResponseDto) => {
   const isOwned = isAlbumOwner(album);
   const isEditor = isAlbumEditor(album);
+  const isMember = album.albumUsers.some(({ user }) => user.id === authManager.user.id);
 
   const AddUsers: ActionItem = {
     title: $t('add_user'),
@@ -108,7 +109,7 @@ export const getAlbumActions = ($t: MessageFormatter, album: AlbumResponseDto) =
   const Leave: ActionItem = {
     title: $t('leave_album'),
     icon: mdiExitToApp,
-    $if: () => !isOwned,
+    $if: () => !isOwned && isMember,
     onAction: () => handleLeaveAlbum(album),
   };
 

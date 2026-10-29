@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { goto, invalidate, onNavigate } from '$app/navigation';
   import { navigating } from '$app/state';
   import { scrollMemoryClearer } from '$lib/actions/scroll-memory';
@@ -360,6 +362,7 @@
           {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
             <!-- ALBUM TITLE -->
             <section class="pt-8 md:pt-24">
+              <div class="relative z-30 flex justify-end"><LibraryFilter /></div>
               <AlbumTitle
                 id={album.id}
                 albumName={album.albumName}
@@ -368,7 +371,11 @@
               />
 
               {#if album.assetCount > 0}
-                <AlbumSummary {album} />
+                <AlbumSummary
+                  album={libraryFilterManager.active
+                    ? { ...album, assetCount: timelineManager.assetCount, startDate: undefined, endDate: undefined }
+                    : album}
+                />
               {/if}
 
               <!-- ALBUM SHARING -->

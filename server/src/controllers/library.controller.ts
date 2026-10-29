@@ -3,8 +3,10 @@ import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import {
   CreateLibraryDto,
+  LibraryAccessResponseDto,
   LibraryResponseDto,
   LibraryStatsResponseDto,
+  UpdateLibraryAccessDto,
   UpdateLibraryDto,
   ValidateLibraryDto,
   ValidateLibraryResponseDto,
@@ -39,6 +41,21 @@ export class LibraryController {
   })
   createLibrary(@Body() dto: CreateLibraryDto): Promise<LibraryResponseDto> {
     return this.service.create(dto);
+  }
+
+  @Get(':id/access')
+  @Authenticated({ permission: Permission.LibraryRead, admin: true })
+  getLibraryAccess(@Param() { id }: UUIDParamDto): Promise<LibraryAccessResponseDto[]> {
+    return this.service.getAccess(id);
+  }
+
+  @Put(':id/access')
+  @Authenticated({ permission: Permission.LibraryUpdate, admin: true })
+  updateLibraryAccess(
+    @Param() { id }: UUIDParamDto,
+    @Body() dto: UpdateLibraryAccessDto,
+  ): Promise<LibraryAccessResponseDto[]> {
+    return this.service.setAccess(id, dto.userIds);
   }
 
   @Get(':id')

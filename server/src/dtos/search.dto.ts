@@ -4,6 +4,7 @@ import { Place } from 'src/database.js';
 import { HistoryBuilder } from 'src/decorators.js';
 import { AlbumResponseSchema } from 'src/dtos/album.dto.js';
 import { AssetResponseSchema } from 'src/dtos/asset-response.dto.js';
+import { LibraryFilterSchema } from 'src/dtos/library-filter.dto.js';
 import {
   AssetOrder,
   AssetOrderSchema,
@@ -23,6 +24,7 @@ const DEPRECATED_FLAT_FIELD = {
 };
 
 const BaseSearchSchema = z.object({
+  ...LibraryFilterSchema.shape,
   libraryId: z.uuidv4().nullish().describe('Library ID to filter by').meta(DEPRECATED_FLAT_FIELD),
   type: AssetTypeSchema.optional().meta(DEPRECATED_FLAT_FIELD),
   isEncoded: z.boolean().optional().describe('Filter by encoded status').meta(DEPRECATED_FLAT_FIELD),
@@ -86,6 +88,7 @@ const SearchPlacesSchema = z
 
 const SearchPeopleSchema = z
   .object({
+    ...LibraryFilterSchema.shape,
     name: z.string().describe('Person name to search for'),
     withHidden: stringToBool.optional().describe('Include hidden people'),
   })

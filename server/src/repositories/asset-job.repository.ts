@@ -20,6 +20,7 @@ import {
   withVideoFormat,
   withVideoStream,
 } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
 
 @Injectable()
@@ -30,6 +31,7 @@ export class AssetJobRepository {
   getForSearchDuplicatesJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.id', '=', asUuid(id))
       .leftJoin('smart_search', 'asset.id', 'smart_search.assetId')
       .select(['id', 'type', 'ownerId', 'duplicateId', 'stackId', 'visibility', 'smart_search.embedding'])
@@ -41,6 +43,7 @@ export class AssetJobRepository {
   getForSidecarWriteJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.id', '=', asUuid(id))
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -53,6 +56,7 @@ export class AssetJobRepository {
   getForSidecarCheckJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.id', '=', asUuid(id))
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -64,6 +68,7 @@ export class AssetJobRepository {
   streamForThumbnailJob(options: { force: boolean | undefined; fullsizeEnabled: boolean }) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.isEdited'])
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
@@ -107,6 +112,7 @@ export class AssetJobRepository {
   getForMigrationJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.ownerId'])
       .select(withFiles)
       .where('asset.id', '=', id)
@@ -117,6 +123,7 @@ export class AssetJobRepository {
   getForGenerateThumbnailJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select([
         'asset.id',
         'asset.visibility',
@@ -148,6 +155,7 @@ export class AssetJobRepository {
   getForMetadataExtraction(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(columns.asset)
       .select(withFaces)
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -180,6 +188,7 @@ export class AssetJobRepository {
   private assetsWithPreviews() {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .where('asset.deletedAt', 'is', null)
       .innerJoin('asset_job_status as job_status', 'assetId', 'asset.id')
@@ -197,6 +206,7 @@ export class AssetJobRepository {
   streamForSearchDuplicates(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .where('asset.deletedAt', 'is', null)
       .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
@@ -223,6 +233,7 @@ export class AssetJobRepository {
   getForClipEncoding(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.visibility'])
       .select((eb) => withFiles(eb, AssetFileType.Preview))
       .where('asset.id', '=', id)
@@ -233,6 +244,7 @@ export class AssetJobRepository {
   getForDetectFacesJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.visibility'])
       .$call(withExifInner)
       .select((eb) => withFaces(eb, true, true))
@@ -255,6 +267,7 @@ export class AssetJobRepository {
   getForOcr(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) => ['asset.visibility', withFilePath(eb, AssetFileType.Preview).as('previewFile')])
       .where('asset.id', '=', id)
       .executeTakeFirst();
@@ -264,6 +277,7 @@ export class AssetJobRepository {
   getForSyncAssets(ids: string[]) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select([
         'asset.id',
         'asset.isOffline',
@@ -280,6 +294,7 @@ export class AssetJobRepository {
   getForAssetDeletion(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select([
         'asset.id',
         'asset.visibility',
@@ -302,6 +317,7 @@ export class AssetJobRepository {
               jsonArrayFrom(
                 eb
                   .selectFrom('asset as stack_asset')
+                  .where(requestLibraryAccess('stack_asset'))
                   .select(['stack_asset.id'])
                   .whereRef('stack_asset.stackId', '=', 'stack.id')
                   .whereRef('stack_asset.id', '!=', 'stack.primaryAssetId')
@@ -326,6 +342,7 @@ export class AssetJobRepository {
   streamForVideoConversion(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .where('asset.type', '=', sql.lit(AssetType.Video))
       .$if(!force, (qb) =>
@@ -349,6 +366,7 @@ export class AssetJobRepository {
   getForVideoConversion(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .innerJoin('asset_video', 'asset_video.assetId', 'asset.id')
       .leftJoin('asset_audio', 'asset_audio.assetId', 'asset.id')
@@ -366,6 +384,7 @@ export class AssetJobRepository {
   streamForMetadataExtraction(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb
@@ -381,6 +400,7 @@ export class AssetJobRepository {
   private storageTemplateAssetQuery() {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .select([
         'asset.id',
@@ -420,6 +440,7 @@ export class AssetJobRepository {
   streamForDeletedJob(trashedBefore: Date) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['id', 'isOffline'])
       .where('asset.deletedAt', '<=', trashedBefore)
       .stream();
@@ -429,6 +450,7 @@ export class AssetJobRepository {
   streamForSidecar(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb.where((eb) =>
@@ -459,6 +481,7 @@ export class AssetJobRepository {
   streamForOcrJob(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb
@@ -472,6 +495,11 @@ export class AssetJobRepository {
 
   @GenerateSql({ params: [DummyValue.DATE], stream: true })
   streamForMigrationJob() {
-    return this.db.selectFrom('asset').select(['id']).where('asset.deletedAt', 'is', null).stream();
+    return this.db
+      .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
+      .select(['id'])
+      .where('asset.deletedAt', 'is', null)
+      .stream();
   }
 }

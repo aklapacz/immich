@@ -6,6 +6,7 @@ import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemoryType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
+import { requestLibraryAccess, requestTableAccess } from 'src/utils/library-access.js';
 
 export type SyncBackfillOptions = {
   nowId: string;
@@ -107,6 +108,7 @@ export class BaseSync {
 
     return this.db
       .selectFrom(table(t).as(t))
+      .where(requestTableAccess(t))
       .where(updateIdRef, '<', nowId)
       .where(updateIdRef, '<=', beforeUpdateId)
       .$if(!!afterUpdateId, (qb) => qb.where(updateIdRef, '>', afterUpdateId!))
@@ -119,6 +121,7 @@ export class BaseSync {
 
     return this.db
       .selectFrom(table(t).as(t))
+      .where(requestTableAccess(t))
       .where(idRef, '<', nowId)
       .$if(!!ack, (qb) => qb.where(idRef, '>', ack!.updateId))
       .orderBy(idRef, 'asc');
@@ -139,6 +142,7 @@ export class BaseSync {
 
     return this.db
       .selectFrom(table(t).as(t))
+      .where(requestTableAccess(t))
       .where(updateIdRef, '<', nowId)
       .$if(!!ack, (qb) => qb.where(updateIdRef, '>', ack!.updateId))
       .orderBy(updateIdRef, 'asc');
@@ -201,7 +205,9 @@ class AlbumAssetSync extends BaseSync {
   @GenerateSql({ params: [dummyBackfillOptions, DummyValue.UUID, DummyValue.UUID], stream: true })
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
     return this.backfillQuery('album_asset', options)
-      .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'album_asset.assetId'),
+      )
       .select(columns.syncAlbumAsset)
       .select((eb) =>
         eb
@@ -244,7 +250,9 @@ class AlbumAssetSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('album_asset', options)
       .select('album_asset.updateId')
-      .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'album_asset.assetId'),
+      )
       .select(columns.syncAlbumAsset)
       .select((eb) =>
         eb
@@ -467,7 +475,9 @@ class AssetFaceSync extends BaseSync {
   getDeletesV2(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
-      .leftJoin('asset', 'asset.id', 'asset_face_audit.assetId')
+      .leftJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face_audit.assetId'),
+      )
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -476,7 +486,9 @@ class AssetFaceSync extends BaseSync {
   getDeletesV3(options: SyncQueryOptions) {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
-      .innerJoin('asset', 'asset.id', 'asset_face_audit.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face_audit.assetId'),
+      )
       .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
       .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
         selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
@@ -494,7 +506,7 @@ class AssetFaceSync extends BaseSync {
     return this.upsertQuery('asset_face', options)
       .select(columns.syncAssetFace)
       .select('asset_face.updateId')
-      .leftJoin('asset', 'asset.id', 'asset_face.assetId')
+      .leftJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -504,7 +516,7 @@ class AssetFaceSync extends BaseSync {
     return this.upsertQuery('asset_face', options)
       .select(columns.syncAssetFace)
       .select('asset_face.updateId')
-      .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'))
       .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
       .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
         selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
@@ -519,7 +531,9 @@ class AssetExifSync extends BaseSync {
     return this.upsertQuery('asset_exif', options)
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
-      .where('assetId', 'in', (eb) => eb.selectFrom('asset').select('id').where('ownerId', '=', options.userId))
+      .where('assetId', 'in', (eb) =>
+        eb.selectFrom('asset').where(requestLibraryAccess('asset')).select('id').where('ownerId', '=', options.userId),
+      )
       .stream();
   }
 }
@@ -529,7 +543,9 @@ class AssetEditSync extends BaseSync {
   getDeletes(options: SyncQueryOptions) {
     return this.auditQuery('asset_edit_audit', options)
       .select(['asset_edit_audit.id', 'editId'])
-      .innerJoin('asset', 'asset.id', 'asset_edit_audit.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_edit_audit.assetId'),
+      )
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -542,7 +558,7 @@ class AssetEditSync extends BaseSync {
   getUpserts(options: SyncQueryOptions) {
     return this.upsertQuery('asset_edit', options)
       .select([...columns.syncAssetEdit, 'asset_edit.updateId'])
-      .innerJoin('asset', 'asset.id', 'asset_edit.assetId')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_edit.assetId'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -698,7 +714,7 @@ class PartnerAssetExifsSync extends BaseSync {
     return this.backfillQuery('asset_exif', options)
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
-      .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_exif.assetId'))
       .where('asset.ownerId', '=', partnerId)
       .stream();
   }
@@ -711,6 +727,7 @@ class PartnerAssetExifsSync extends BaseSync {
       .where('assetId', 'in', (eb) =>
         eb
           .selectFrom('asset')
+          .where(requestLibraryAccess('asset'))
           .select('id')
           .where('ownerId', 'in', (eb) =>
             eb.selectFrom('partner').select(['sharedById']).where('sharedWithId', '=', options.userId),
@@ -818,7 +835,9 @@ class AssetMetadataSync extends BaseSync {
   getDeletes(options: SyncQueryOptions, userId: string) {
     return this.auditQuery('asset_metadata_audit', options)
       .select(['asset_metadata_audit.id', 'assetId', 'key'])
-      .leftJoin('asset', 'asset.id', 'asset_metadata_audit.assetId')
+      .leftJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_metadata_audit.assetId'),
+      )
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -831,7 +850,9 @@ class AssetMetadataSync extends BaseSync {
   getUpserts(options: SyncQueryOptions, userId: string) {
     return this.upsertQuery('asset_metadata', options)
       .select(['assetId', 'key', 'value', 'asset_metadata.updateId'])
-      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .innerJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_metadata.assetId'),
+      )
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -842,7 +863,9 @@ class AssetOcrSync extends BaseSync {
   getDeletes(options: SyncQueryOptions, userId: string) {
     return this.auditQuery('asset_ocr_audit', options)
       .select(['asset_ocr_audit.id', 'asset_ocr_audit.assetId', 'asset_ocr_audit.deletedAt'])
-      .leftJoin('asset', 'asset.id', 'asset_ocr_audit.assetId')
+      .leftJoin('asset', (join) =>
+        join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_ocr_audit.assetId'),
+      )
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -855,7 +878,7 @@ class AssetOcrSync extends BaseSync {
   getUpserts(options: SyncQueryOptions, userId: string) {
     return this.upsertQuery('asset_ocr', options)
       .select(columns.syncAssetOcr)
-      .innerJoin('asset', 'asset.id', 'asset_ocr.assetId')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_ocr.assetId'))
       .where('asset.ownerId', '=', userId)
       .stream();
   }

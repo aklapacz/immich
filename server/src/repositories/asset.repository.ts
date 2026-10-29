@@ -15,6 +15,7 @@ import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { isEmpty, isUndefined, omitBy } from 'lodash-es';
 import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { LockableProperty, Stack } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import {
@@ -54,6 +55,13 @@ import {
   withTagId,
   withTags,
 } from 'src/utils/database.js';
+import {
+  requestAlbumAssetAccess,
+  requestLibraryAccess,
+  requestTableAccess,
+  withGrantedLibraries,
+} from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 import { globToPostgresRegex } from 'src/utils/misc.js';
 
 export type AssetStats = Record<AssetType, number>;
@@ -80,6 +88,8 @@ interface LivePhotoSearchOptions {
 }
 
 interface AssetBuilderOptions {
+  excludeUploads?: boolean;
+  excludedLibraryIds?: string;
   isFavorite?: boolean;
   isTrashed?: boolean;
   isDuplicate?: boolean;
@@ -112,7 +122,7 @@ export interface YearMonthDay {
   year: number;
 }
 
-interface AssetExploreFieldOptions {
+interface AssetExploreFieldOptions extends LibraryFilterDto {
   maxFields: number;
   minAssetsPerField: number;
 }
@@ -381,6 +391,7 @@ export class AssetRepository {
   getMetadata(assetId: string) {
     return this.db
       .selectFrom('asset_metadata')
+      .where(requestTableAccess('asset_metadata'))
       .select(['key', 'value', 'updatedAt'])
       .where('assetId', '=', assetId)
       .execute();
@@ -420,6 +431,7 @@ export class AssetRepository {
   getMetadataByKey(assetId: string, key: string) {
     return this.db
       .selectFrom('asset_metadata')
+      .where(requestTableAccess('asset_metadata'))
       .select(['key', 'value', 'updatedAt'])
       .where('assetId', '=', assetId)
       .where('key', '=', key)
@@ -479,6 +491,7 @@ export class AssetRepository {
             (qb) =>
               qb
                 .selectFrom('asset')
+                .where(requestLibraryAccess('asset'))
                 .select(['asset.id', 'asset.localDateTime'])
                 .innerJoin('asset_job_status', 'asset.id', 'asset_job_status.assetId')
                 .where(sql`(asset."localDateTime" at time zone 'UTC')::date`, '=', sql`today.date`)
@@ -488,6 +501,7 @@ export class AssetRepository {
                   eb.exists((qb) =>
                     qb
                       .selectFrom('asset_file')
+                      .where(requestTableAccess('asset_file'))
                       .whereRef('assetId', '=', 'asset.id')
                       .where('asset_file.type', '=', AssetFileType.Preview),
                   ),
@@ -511,7 +525,12 @@ export class AssetRepository {
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @ChunkedArray()
   getByIds(ids: string[]) {
-    return this.db.selectFrom('asset').selectAll('asset').where('asset.id', '=', anyUuid(ids)).execute();
+    return this.db
+      .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
+      .selectAll('asset')
+      .where('asset.id', '=', anyUuid(ids))
+      .execute();
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
@@ -519,6 +538,7 @@ export class AssetRepository {
   getByIdsWithAllRelationsButStacks(ids: string[], viewingUserId?: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .selectAll('asset')
       .select(withFacesAndPeople({ viewingUserId }))
       .select(withTags)
@@ -536,6 +556,7 @@ export class AssetRepository {
   getByLibraryIdAndOriginalPath(libraryId: string, originalPath: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .selectAll('asset')
       .where('libraryId', '=', asUuid(libraryId))
       .where('originalPath', '=', originalPath)
@@ -547,6 +568,7 @@ export class AssetRepository {
   async getLivePhotoCount(motionId: string): Promise<number> {
     const [{ count }] = await this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('livePhotoVideoId', '=', asUuid(motionId))
       .execute();
@@ -555,13 +577,19 @@ export class AssetRepository {
 
   @GenerateSql()
   getFileSamples() {
-    return this.db.selectFrom('asset_file').select(['assetId', 'path']).limit(sql.lit(3)).execute();
+    return this.db
+      .selectFrom('asset_file')
+      .where(requestTableAccess('asset_file'))
+      .select(['assetId', 'path'])
+      .limit(sql.lit(3))
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getForCopy(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['id', 'stackId', 'originalPath', 'isFavorite'])
       .select(withFiles)
       .where('id', '=', asUuid(id))
@@ -576,6 +604,7 @@ export class AssetRepository {
   ) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .selectAll('asset')
       .where('asset.id', '=', asUuid(id))
       .$if(!!exifInfo, withExif)
@@ -599,6 +628,7 @@ export class AssetRepository {
                 (eb) =>
                   eb
                     .selectFrom('asset as stacked')
+                    .where(requestLibraryAccess('stacked'))
                     .selectAll('stack')
                     .select(
                       sql<
@@ -643,6 +673,7 @@ export class AssetRepository {
       return this.db
         .with('asset', (qb) => qb.updateTable('asset').set(asset).where('id', '=', asUuid(asset.id)).returningAll())
         .selectFrom('asset')
+        .where(requestLibraryAccess('asset'))
         .selectAll('asset')
         .$call(withExif)
         .$call((qb) => qb.select(withFaces))
@@ -661,6 +692,7 @@ export class AssetRepository {
   getByChecksum({ ownerId, libraryId, checksum }: AssetGetByChecksumOptions) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .selectAll('asset')
       .where('ownerId', '=', asUuid(ownerId))
       .where('checksum', '=', checksum)
@@ -673,6 +705,7 @@ export class AssetRepository {
   getByChecksums(userId: string, checksums: Buffer[]) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['id', 'checksum', 'deletedAt'])
       .where('ownerId', '=', asUuid(userId))
       .where('checksum', 'in', checksums)
@@ -683,6 +716,7 @@ export class AssetRepository {
   async getUploadAssetIdByChecksum(ownerId: string, checksum: Buffer): Promise<string | undefined> {
     const asset = await this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select('id')
       .where('ownerId', '=', asUuid(ownerId))
       .where('checksum', '=', checksum)
@@ -697,6 +731,7 @@ export class AssetRepository {
     const { ownerId, otherAssetId, livePhotoCID, type } = options;
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.ownerId'])
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .where('id', '!=', asUuid(otherAssetId))
@@ -710,6 +745,7 @@ export class AssetRepository {
   getStatistics(ownerId: string, { visibility, isFavorite, isTrashed }: AssetStatsOptions): Promise<AssetStats> {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Audio).as(AssetType.Audio))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Image).as(AssetType.Image))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Video).as(AssetType.Video))
@@ -738,6 +774,7 @@ export class AssetRepository {
 
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(date.as('date'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('ownerId', '=', asUuid(ownerId))
@@ -755,7 +792,18 @@ export class AssetRepository {
       .with('asset', (qb) =>
         qb
           .selectFrom('asset')
+          .where(requestLibraryAccess('asset'))
+          .$if(!!options.albumId, (qb) => qb.where(requestAlbumAssetAccess()))
           .select(truncatedDate<Date>(options.orderBy).as('timeBucket'))
+          .$if(!!options.excludeUploads, (qb) => qb.where('asset.libraryId', 'is not', null))
+          .$if(!!options.excludedLibraryIds, (qb) =>
+            qb.where((eb) =>
+              eb.or([
+                eb('asset.libraryId', 'is', null),
+                eb.not(eb('asset.libraryId', '=', anyUuid(options.excludedLibraryIds!.split(',')))),
+              ]),
+            ),
+          )
           .$if(!!options.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
           .$if(!!options.bbox, (qb) => {
@@ -790,7 +838,10 @@ export class AssetRepository {
           .$if(!!options.userIds, (qb) =>
             qb.where((eb) => {
               // TODO this should become a shared `hasAccess` style helper once implement sharing in more places
-              const isOwner = eb('asset.ownerId', '=', anyUuid(options.userIds!));
+              const isOwner = withGrantedLibraries(
+                eb('asset.ownerId', '=', anyUuid(options.userIds!)),
+                options.userIds,
+              );
               return options.personId ? eb.or([isOwner, inSharedAlbum(auth.user.id, 'asset.id')]) : isOwner;
             }),
           )
@@ -818,6 +869,8 @@ export class AssetRepository {
       .with('cte', (qb) =>
         qb
           .selectFrom('asset')
+          .where(requestLibraryAccess('asset'))
+          .$if(!!options.albumId, (qb) => qb.where(requestAlbumAssetAccess()))
           .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
           .select((eb) => [
             'asset.duration',
@@ -853,6 +906,15 @@ export class AssetRepository {
           )
           .$if(!!options.withCoordinates, (qb) => qb.select(['asset_exif.latitude', 'asset_exif.longitude']))
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
+          .$if(!!options.excludedLibraryIds, (qb) =>
+            qb.where((eb) =>
+              eb.or([
+                eb('asset.libraryId', 'is', null),
+                eb.not(eb('asset.libraryId', '=', anyUuid(options.excludedLibraryIds!.split(',')))),
+              ]),
+            ),
+          )
+          .$if(!!options.excludeUploads, (qb) => qb.where('asset.libraryId', 'is not', null))
           .$if(options.visibility === undefined, withDefaultVisibility)
           .$if(!!options.visibility, (qb) => qb.where('asset.visibility', '=', options.visibility!))
           .$if(!!options.bbox, (qb) => {
@@ -881,7 +943,10 @@ export class AssetRepository {
           .$if(!!options.personId, (qb) => hasPeople(qb, [options.personId!]))
           .$if(!!options.userIds, (qb) =>
             qb.where((eb) => {
-              const isOwner = eb('asset.ownerId', '=', anyUuid(options.userIds!));
+              const isOwner = withGrantedLibraries(
+                eb('asset.ownerId', '=', anyUuid(options.userIds!)),
+                options.userIds,
+              );
               return options.personId ? eb.or([isOwner, inSharedAlbum(auth.user.id, 'asset.id')]) : isOwner;
             }),
           )
@@ -902,6 +967,7 @@ export class AssetRepository {
                 (eb) =>
                   eb
                     .selectFrom('asset as stacked')
+                    .where(requestLibraryAccess('stacked'))
                     .select(sql`array[stacked."stackId"::text, count('stacked')::text]`.as('stack'))
                     .whereRef('stacked.stackId', '=', 'asset.stackId')
                     .where('stacked.deletedAt', 'is', null)
@@ -971,23 +1037,32 @@ export class AssetRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, { minAssetsPerField: 5, maxFields: 12 }] })
-  async getAssetIdByCity(ownerId: string, { minAssetsPerField, maxFields }: AssetExploreFieldOptions) {
+  async getAssetIdByCity(ownerId: string, { minAssetsPerField, maxFields, ...filter }: AssetExploreFieldOptions) {
     const items = await this.db
       .with('cities', (qb) =>
         qb
           .selectFrom('asset_exif')
+          .innerJoin('asset', (join) =>
+            join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_exif.assetId'),
+          )
+          .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', asUuid(ownerId))))
+          .where('asset.deletedAt', 'is', null)
+          .where('asset.visibility', '=', AssetVisibility.Timeline)
+          .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
           .select('city')
           .where('city', 'is not', null)
           .groupBy('city')
           .having((eb) => eb.fn('count', [eb.ref('assetId')]), '>=', minAssetsPerField),
       )
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
       .innerJoin('cities', 'asset_exif.city', 'cities.city')
+      .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
       .distinctOn('asset_exif.city')
       .select(['assetId as data', 'asset_exif.city as value'])
       .$narrowType<{ value: NotNull }>()
-      .where('ownerId', '=', asUuid(ownerId))
+      .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', asUuid(ownerId))))
       .where('visibility', '=', AssetVisibility.Timeline)
       .where('type', '=', AssetType.Image)
       .where('deletedAt', 'is', null)
@@ -998,11 +1073,13 @@ export class AssetRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, 12] })
-  async getRecentlyCreatedAssetIds(ownerId: string, maxAssets: number) {
+  async getRecentlyCreatedAssetIds(ownerId: string, maxAssets: number, filter: LibraryFilterDto = {}) {
     const items = await this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['id as data', 'createdAt as value'])
-      .where('ownerId', '=', asUuid(ownerId))
+      .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
+      .where((eb) => withGrantedLibraries(eb('asset.ownerId', '=', asUuid(ownerId))))
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where('type', '=', AssetType.Image)
       .where('deletedAt', 'is', null)
@@ -1118,6 +1195,7 @@ export class AssetRepository {
           eb.exists(
             this.db
               .selectFrom('asset')
+              .where(requestLibraryAccess('asset'))
               .select('originalPath')
               .whereRef('asset.originalPath', '=', eb.ref('path'))
               .where('libraryId', '=', asUuid(libraryId))
@@ -1133,6 +1211,7 @@ export class AssetRepository {
   async getLibraryAssetCount(libraryId: string): Promise<number> {
     const { count } = await this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('libraryId', '=', asUuid(libraryId))
       .executeTakeFirstOrThrow();
@@ -1143,8 +1222,10 @@ export class AssetRepository {
   private buildGetForOriginal(ids: string[], isEdited: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select('asset.id')
       .select('originalFileName')
+      .select('asset.libraryId')
       .where('asset.id', 'in', ids)
       .$if(isEdited, (qb) =>
         qb
@@ -1173,11 +1254,12 @@ export class AssetRepository {
   async getForThumbnail(id: string, type: AssetFileType, isEdited: boolean) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.id', '=', id)
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', type),
       )
-      .select(['asset.originalPath', 'asset.originalFileName', 'asset_file.path as path'])
+      .select(['asset.originalPath', 'asset.originalFileName', 'asset.libraryId', 'asset_file.path as path'])
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
   }
@@ -1186,7 +1268,8 @@ export class AssetRepository {
   async getForVideo(id: string) {
     return this.db
       .selectFrom('asset')
-      .select(['asset.originalPath'])
+      .where(requestLibraryAccess('asset'))
+      .select(['asset.originalPath', 'asset.libraryId'])
       .select((eb) => withFilePath(eb, AssetFileType.EncodedVideo).as('encodedVideoPath'))
       .where('asset.id', '=', id)
       .where('asset.type', '=', AssetType.Video)
@@ -1197,6 +1280,7 @@ export class AssetRepository {
   async getForOcr(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.id', '=', id)
       .select(withEdits)
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
@@ -1208,6 +1292,7 @@ export class AssetRepository {
   async getForEdit(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select(['asset.type', 'asset.livePhotoVideoId', 'asset.originalPath', 'asset.originalFileName'])
       .where('asset.id', '=', id)
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
@@ -1233,6 +1318,7 @@ export class AssetRepository {
   async getForFaces(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
       .select(['asset_exif.exifImageHeight', 'asset_exif.exifImageWidth', 'asset_exif.orientation'])
       .select(withEdits)
@@ -1244,6 +1330,7 @@ export class AssetRepository {
   async getForUpdateTags(id: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) =>
         jsonArrayFrom(
           eb

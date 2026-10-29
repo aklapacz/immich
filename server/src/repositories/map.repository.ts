@@ -4,6 +4,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import readLine from 'node:readline';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { citiesFile, reverseGeocodeMaxDistance } from 'src/constants.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility, SystemMetadataKey } from 'src/enum.js';
@@ -13,8 +14,10 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { DB } from 'src/schema/index.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { NaturalEarthCountriesTable } from 'src/schema/tables/natural-earth-countries.table.js';
+import { requestAlbumAssetAccess, requestLibraryAccess, withGrantedLibraries } from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 
-export interface MapMarkerSearchOptions {
+export interface MapMarkerSearchOptions extends LibraryFilterDto {
   isArchived?: boolean;
   isFavorite?: boolean;
   fileCreatedBefore?: Date;
@@ -77,9 +80,11 @@ export class MapRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
-  getAlbumMapMarkers(albumId: string) {
+  getAlbumMapMarkers(albumId: string, filter: LibraryFilterDto = {}) {
     return this.mapMarkersQuery()
+      .where(requestAlbumAssetAccess())
       .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
+      .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
       .where('album_asset.albumId', '=', albumId)
       .execute();
   }
@@ -89,9 +94,10 @@ export class MapRepository {
     authUserId: string,
     ownerIds: string[],
     albumIds: string[],
-    { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore }: MapMarkerSearchOptions = {},
+    { isArchived, isFavorite, fileCreatedAfter, fileCreatedBefore, ...filter }: MapMarkerSearchOptions = {},
   ) {
     return this.mapMarkersQuery()
+      .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
       .$if(isArchived === true, (qb) =>
         qb.where((eb) =>
           eb.or([
@@ -110,7 +116,7 @@ export class MapRepository {
         const expression: Expression<SqlBool>[] = [];
 
         if (ownerIds.length > 0) {
-          expression.push(eb('ownerId', 'in', ownerIds));
+          expression.push(withGrantedLibraries(eb('ownerId', 'in', ownerIds)));
         }
 
         if (albumIds.length > 0) {
@@ -132,6 +138,7 @@ export class MapRepository {
   private mapMarkersQuery() {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .innerJoin('asset_exif', (builder) =>
         builder
           .onRef('asset.id', '=', 'asset_exif.assetId')

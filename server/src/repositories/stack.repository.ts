@@ -7,6 +7,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { asUuid, withDefaultVisibility } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export interface StackSearch {
   ownerId: string;
@@ -17,6 +18,7 @@ const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false) => {
   return jsonArrayFrom(
     eb
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .selectAll('asset')
       .innerJoinLateral(
         (eb) =>
@@ -72,6 +74,7 @@ export class StackRepository {
           jsonArrayFrom(
             eb
               .selectFrom('asset')
+              .where(requestLibraryAccess('asset'))
               .select('asset.id')
               .whereRef('asset.stackId', '=', 'stack.id')
               .where('asset.deletedAt', 'is', null),
@@ -158,6 +161,7 @@ export class StackRepository {
   getForAssetRemoval(assetId: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .leftJoin('stack', 'stack.id', 'asset.stackId')
       .select(['stackId as id', 'stack.primaryAssetId'])
       .where('asset.id', '=', assetId)

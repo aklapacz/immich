@@ -29,6 +29,20 @@ describe('TimelineManager', () => {
     vi.resetAllMocks();
   });
 
+  it('keeps excluded libraries out of live updates while allowing uploads and other libraries', async () => {
+    sdkMock.getTimeBuckets.mockResolvedValue([]);
+    const manager = new TimelineManager();
+    await manager.updateOptions({ excludedLibraryIds: 'hidden-a,hidden-b' });
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: 'hidden-a' }))).toBe(false);
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: 'hidden-b' }))).toBe(false);
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: 'visible' }))).toBe(true);
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: null }))).toBe(true);
+    await manager.updateOptions({ excludeUploads: true });
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: null }))).toBe(false);
+    expect(manager.canInsertAssetFromLiveEvent(timelineAssetFactory.build({ libraryId: 'visible' }))).toBe(true);
+    manager.destroy();
+  });
+
   describe('init', () => {
     let timelineManager: TimelineManager;
     const bucketAssets: Record<string, TimelineAsset[]> = {

@@ -3,6 +3,16 @@ import z from 'zod';
 import { Library } from 'src/database.js';
 import { isoDatetimeToDate } from 'src/validation.js';
 
+export const LibraryAccessResponseSchema = z.object({
+  userId: z.uuidv4(),
+  name: z.string(),
+  email: z.string(),
+  isOwner: z.boolean(),
+  hasAccess: z.boolean(),
+});
+export class LibraryAccessResponseDto extends createZodDto(LibraryAccessResponseSchema) {}
+export class UpdateLibraryAccessDto extends createZodDto(z.object({ userIds: z.array(z.uuidv4()).max(10_000) })) {}
+
 const stringArrayMax128 = z
   .array(z.string())
   .max(128)

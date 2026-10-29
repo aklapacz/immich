@@ -3,7 +3,7 @@
   import AlbumsTable from '$lib/components/album-page/AlbumsTable.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { handleDeleteAlbum, isAlbumOwner } from '$lib/services/album.service';
+  import { isAlbumOwner } from '$lib/services/album.service';
   import {
     AlbumFilter,
     AlbumGroupBy,
@@ -17,7 +17,7 @@
   import { normalizeSearchString } from '$lib/utils/string-utils';
   import { type AlbumResponseDto, type SharedLinkResponseDto } from '@immich/sdk';
   import { groupBy } from 'lodash-es';
-  import { onMount, type Snippet } from 'svelte';
+  import { type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -25,7 +25,6 @@
     sharedAlbums?: AlbumResponseDto[];
     searchQuery?: string;
     userSettings: AlbumViewSettings;
-    allowEdit?: boolean;
     showOwner?: boolean;
     albumGroupIds?: string[];
     empty?: Snippet;
@@ -36,7 +35,6 @@
     sharedAlbums = $bindable([]),
     searchQuery = '',
     userSettings,
-    allowEdit = false,
     showOwner = false,
     // eslint-disable-next-line no-useless-assignment
     albumGroupIds = $bindable([]),
@@ -156,16 +154,7 @@
     albumGroupIds = groupedAlbums.map(({ id }) => id);
   });
 
-  onMount(async () => {
-    if (allowEdit) {
-      await removeAlbumsIfEmpty();
-    }
-  });
-
-  const removeAlbumsIfEmpty = async () => {
-    const albumsToRemove = ownedAlbums.filter((album) => album.assetCount === 0 && !album.albumName);
-    await Promise.allSettled(albumsToRemove.map((album) => handleDeleteAlbum(album, { prompt: false, notify: false })));
-  };
+  // Visible counts can be zero because of access restrictions. Never delete albums on viewing.
 
   const findAndUpdate = (albums: AlbumResponseDto[], album: AlbumResponseDto) => {
     const target = albums.find(({ id }) => id === album.id);

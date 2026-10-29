@@ -38,6 +38,23 @@ import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 
 @Injectable()
 export class LibraryService extends BaseService {
+  async getAccess(id: string) {
+    await findOrFail(() => this.libraryRepository.get(id), 'Library');
+    return this.libraryRepository.getAccess(id);
+  }
+
+  async setAccess(id: string, userIds: string[]) {
+    await findOrFail(() => this.libraryRepository.get(id), 'Library');
+    const before = await this.libraryRepository.getAccess(id);
+    const after = await this.libraryRepository.setAccess(id, userIds);
+    for (const user of after) {
+      if (before.find((item) => item.userId === user.userId)?.hasAccess !== user.hasAccess) {
+        this.websocketRepository.clientSend('on_library_access_update', user.userId);
+      }
+    }
+    return after;
+  }
+
   private watchLibraries = false;
   private lock = false;
   private watchers: Record<string, () => Promise<void>> = {};

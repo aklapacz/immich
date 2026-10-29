@@ -122,6 +122,10 @@ export function mapSharedLink(sharedLink: SharedLink, options: { stripAssetMetad
 
   // unless we select sharedLink.album.sharedLinks this will be wrong
   if (response.album) {
+    const visibleAssets = sharedLink.album?.assets ?? [];
+    if (visibleAssets.every((asset) => asset.id !== response.album!.albumThumbnailAssetId)) {
+      response.album.albumThumbnailAssetId = visibleAssets[0]?.id ?? null;
+    }
     response.album.hasSharedLink = true;
     response.album.shared = true;
   }

@@ -1,0 +1,15 @@
+FROM ghcr.io/immich-app/base-server-dev:202610211607@sha256:f99c605b44b291834cb680b80fd606f2b7c4bee5d8f9591bfdac51fdbd68c21d AS development
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CI=1 COREPACK_HOME=/tmp
+RUN npm install --global corepack@latest && corepack enable pnpm
+WORKDIR /usr/src/app
+COPY . .
+RUN pnpm --filter immich... --filter immich-web... install --frozen-lockfile
+
+FROM development AS compiled
+RUN pnpm --config.verify-deps-before-run=false --filter @immich/sdk build && pnpm --config.verify-deps-before-run=false --filter @immich/plugin-sdk build
+RUN pnpm --config.verify-deps-before-run=false --filter immich build && pnpm --config.verify-deps-before-run=false --filter immich-web build
+
+FROM ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6
+COPY --from=compiled /usr/src/app/server/dist /usr/src/app/server/dist
+COPY --from=compiled /usr/src/app/web/build /build/www
+LABEL org.opencontainers.image.description="Immich v3.3.5 with per-user browser timeline library filter"

@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+  import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { afterNavigate } from '$app/navigation';
   import OnEvents from '$lib/components/OnEvents.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -94,6 +95,7 @@
   }: Props = $props();
 
   // Calculate initial bounds from markers once during initialization
+  const loadsOwnMarkers = mapMarkers === undefined;
   const initialBounds = (() => {
     if (!autoFitBounds || center || zoom !== undefined || !mapMarkers || mapMarkers.length === 0) {
       return undefined;
@@ -280,9 +282,6 @@
   });
 
   onMount(async () => {
-    if (!mapMarkers) {
-      mapMarkers = await loadMapMarkers();
-    }
     if (autoOpenPanel) {
       // Wait for the map to finish rendering before opening the panel
       await tick();
@@ -296,6 +295,36 @@
 
   onDestroy(() => {
     abortController?.abort();
+  });
+
+  $effect(() => {
+    const filter = JSON.stringify(libraryFilterManager.options);
+    if (filter && loadsOwnMarkers) {
+      let cancelled = false;
+      untrack(() => {
+        onViewportClose?.();
+        void loadMapMarkers()
+          .then(async (markers) => {
+            if (cancelled) return;
+            mapMarkers = markers;
+            if (autoOpenPanel) {
+              await tick();
+              if (map) {
+                map.resize();
+                await map.once('idle');
+                handleViewportSelect();
+              }
+            }
+          })
+          .catch((error) => {
+            if (error?.name !== 'AbortError') console.error(error);
+          });
+      });
+      return () => {
+        cancelled = true;
+        abortController?.abort();
+      };
+    }
   });
 
   $effect(() => {

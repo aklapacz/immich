@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
+import { LibraryFilterSchema } from 'src/dtos/library-filter.dto.js';
 import { isoDatetimeToDate, latitudeSchema, longitudeSchema, stringToBool } from 'src/validation.js';
 
 const MapReverseGeocodeSchema = z
@@ -19,6 +20,7 @@ const MapReverseGeocodeResponseSchema = z
 
 const MapMarkerSchema = z
   .object({
+    ...LibraryFilterSchema.shape,
     isArchived: stringToBool.optional().describe('Filter by archived status'),
     isFavorite: stringToBool.optional().describe('Filter by favorite status'),
     fileCreatedAfter: isoDatetimeToDate.optional().describe('Filter assets created after this date'),

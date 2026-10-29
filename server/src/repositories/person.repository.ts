@@ -10,6 +10,7 @@ import {
 } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
+import type { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { AssetFace, PersonUser, columns } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
@@ -22,9 +23,16 @@ import { PersonGroupTable } from 'src/schema/tables/person-group.table.js';
 import { PersonTable } from 'src/schema/tables/person.table.js';
 import { anyUuid, dummy, inSharedAlbum, removeUndefinedKeys, withFilePath } from 'src/utils/database.js';
 import { isLeapDayObserved } from 'src/utils/date.js';
+import {
+  libraryAccessContext,
+  requestLibraryAccess,
+  requestPersonAccess,
+  requestTableAccess,
+} from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
 
-export interface PersonFilterOptions {
+export interface PersonFilterOptions extends LibraryFilterDto {
   sharedById?: string;
   sharedWithId?: string;
   isFavorite?: boolean;
@@ -40,7 +48,7 @@ export interface PersonSearchOptions extends PersonFilterOptions {
   closestPersonId?: string;
 }
 
-export interface PersonNameSearchOptions {
+export interface PersonNameSearchOptions extends LibraryFilterDto {
   withHidden?: boolean;
 }
 
@@ -107,6 +115,7 @@ const withSharing = (userId: string) => (eb: ExpressionBuilder<DB, 'person'>) =>
   jsonArrayFrom(
     eb
       .selectFrom('person as other')
+      .where(requestPersonAccess('other'))
       .innerJoin('person_user', (join) =>
         join
           .onRef('person_user.personGroupId', '=', 'other.personGroupId')
@@ -160,17 +169,22 @@ const minimumFaces = (userId: string) =>
     lit(3),
   );
 
-const visibleFaces = selectFrom('asset_face')
-  .where('asset_face.deletedAt', 'is', null)
-  .where('asset_face.isVisible', 'is', true)
-  .where('asset_face.assetVisibility', '=', sql.lit(AssetVisibility.Timeline))
-  .where('asset_face.assetDeletedAt', 'is', null);
+const visibleFaces = () =>
+  selectFrom('asset_face')
+    .where(
+      sql<SqlBool>`exists (select 1 from asset acl_face_asset where acl_face_asset.id = asset_face."assetId" and ${requestLibraryAccess('acl_face_asset')})`,
+    )
+    .where('asset_face.deletedAt', 'is', null)
+    .where('asset_face.isVisible', 'is', true)
+    .where('asset_face.assetVisibility', '=', sql.lit(AssetVisibility.Timeline))
+    .where('asset_face.assetDeletedAt', 'is', null);
 
 const withPerson = ({ viewingUserId }: WithPersonOptions) => {
   return (eb: ExpressionBuilder<DB, 'asset_face'>) =>
     jsonObjectFrom(
       eb
         .selectFrom('person')
+        .where(requestPersonAccess('person'))
         .selectAll('person')
         .select(withSharing(viewingUserId))
         .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
@@ -272,6 +286,7 @@ export class PersonRepository {
         not(
           exists(
             selectFrom('person')
+              .where(requestPersonAccess('person'))
               .whereRef('person.personGroupId', '=', 'person_group.id')
               .select('person.personGroupId'),
           ),
@@ -305,6 +320,7 @@ export class PersonRepository {
   getAllFaces(options: GetAllFacesOptions = {}) {
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .selectAll('asset_face')
       .$if(options.personGroupId === null, (qb) => qb.where('asset_face.personGroupId', 'is', null))
       .$if(!!options.personGroupId, (qb) => qb.where('asset_face.personGroupId', '=', options.personGroupId!))
@@ -312,7 +328,9 @@ export class PersonRepository {
       .$if(!!options.assetId, (qb) => qb.where('asset_face.assetId', '=', options.assetId!))
       .$if(!!options.clusterGroupId, (qb) =>
         qb
-          .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+          .innerJoin('asset', (join) =>
+            join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'),
+          )
           .innerJoin('user', 'user.id', 'asset.ownerId')
           .where('user.clusterGroupId', '=', options.clusterGroupId!),
       )
@@ -324,6 +342,7 @@ export class PersonRepository {
   getAll(options: GetAllPeopleOptions = {}) {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .selectAll('person')
       .$if(!!options.ownerId, (qb) => qb.where('person.ownerId', '=', options.ownerId!))
       .$if(options.thumbnailPath !== undefined, (qb) => qb.where('person.thumbnailPath', '=', options.thumbnailPath!))
@@ -342,6 +361,7 @@ export class PersonRepository {
 
     const people = await this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .select(['person.personGroupId', 'person.name'])
       .select(sql<number>`date_part('year', person."birthDate")::int`.as('birthYear'))
       .select(sql<number>`date_part('month', person."birthDate")::int`.as('birthMonth'))
@@ -373,6 +393,7 @@ export class PersonRepository {
   getFileSamples() {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .select(['ownerId', 'personGroupId', 'thumbnailPath'])
       .where('thumbnailPath', '!=', sql.lit(''))
       .limit(sql.lit(3))
@@ -392,10 +413,21 @@ export class PersonRepository {
   )
   async getAllForUser(pagination: PaginationOptions, userId: string, options: PersonSearchOptions) {
     const ownerIds = anyUuid([userId, ...options.partnerIds]);
-    const groupFaces = visibleFaces
+    const groupFaces = visibleFaces()
+      .$if(hasLibraryFilter(options), (qb) =>
+        qb
+          .innerJoin('asset', (join) =>
+            join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'),
+          )
+          .where(libraryFilterExpression(options)),
+      )
       .select('asset_face.personGroupId')
       .where('asset_face.personGroupId', 'in', (eb) =>
-        eb.selectFrom('person').select('person.personGroupId').where('person.ownerId', '=', userId),
+        eb
+          .selectFrom('person')
+          .where(requestPersonAccess('person'))
+          .select('person.personGroupId')
+          .where('person.ownerId', '=', userId),
       );
 
     const { people, total, hidden } = await this.db
@@ -418,9 +450,26 @@ export class PersonRepository {
       .with('people', (db) =>
         db
           .selectFrom('person')
+          .where(requestPersonAccess('person'))
           .innerJoin('faces', 'faces.personGroupId', 'person.personGroupId')
           .selectAll('person')
           .select('faces.faceCount')
+          .$if(hasLibraryFilter(options) || !!libraryAccessContext.getStore(), (qb) =>
+            qb.where((eb) =>
+              eb.exists(
+                eb
+                  .selectFrom('asset_face')
+                  .where(requestTableAccess('asset_face'))
+                  .innerJoin('asset', (join) =>
+                    join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'),
+                  )
+                  .select('asset.id')
+                  .whereRef('asset_face.id', '=', 'person.faceAssetId')
+                  .where('asset.deletedAt', 'is', null)
+                  .where(libraryFilterExpression(options)),
+              ),
+            ),
+          )
           .where('person.ownerId', '=', userId)
           .where((eb) => eb.or([eb('person.name', '!=', ''), eb('faces.faceCount', '>=', minimumFaces(userId))]))
           .$if(!!options.sharedById || !!options.sharedWithId, (qb) =>
@@ -497,6 +546,7 @@ export class PersonRepository {
   getAllWithoutFaces() {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .selectAll('person')
       .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
       .where('asset_face.deletedAt', 'is', null)
@@ -512,6 +562,7 @@ export class PersonRepository {
 
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.assetId', '=', assetId)
@@ -526,6 +577,7 @@ export class PersonRepository {
     // TODO return null instead of find or fail
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.id', '=', id)
@@ -537,11 +589,13 @@ export class PersonRepository {
   getFaceForFacialRecognitionJob(id: string) {
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .select(['asset_face.id', 'asset_face.personGroupId', 'asset_face.sourceType'])
       .select((eb) =>
         jsonObjectFrom(
           eb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .innerJoin('user', 'user.id', 'asset.ownerId')
             .select(['asset.ownerId', 'asset.visibility', 'asset.fileCreatedAt', 'user.clusterGroupId'])
             .whereRef('asset.id', '=', 'asset_face.assetId'),
@@ -557,8 +611,9 @@ export class PersonRepository {
   getDataForThumbnailGenerationJob({ ownerId, personGroupId }: PersonId) {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
-      .innerJoin('asset', 'asset_face.assetId', 'asset.id')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset_face.assetId', '=', 'asset.id'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
       .select([
         'person.ownerId',
@@ -594,6 +649,7 @@ export class PersonRepository {
   getByGroupId({ ownerId, personGroupId }: PersonId) {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .selectAll('person')
       .select(withSharing(ownerId))
       .where('person.personGroupId', '=', personGroupId)
@@ -609,11 +665,13 @@ export class PersonRepository {
         // TODO-DANIEL I would've done a left join of person_user and sorted by person.ownerId = ownerId desc.
         // should probably discuss with Mert which approach is more efficient.
         selectFrom('person')
+          .where(requestPersonAccess('person'))
           .select('person.thumbnailPath')
           .whereRef('person.personGroupId', '=', 'person_group.id')
           .where('person.ownerId', '=', ownerId)
           .as('thumbnailPath'),
         selectFrom('person')
+          .where(requestPersonAccess('person'))
           .innerJoin('person_user', (join) =>
             join
               .onRef('person_user.personGroupId', '=', 'person.personGroupId')
@@ -631,9 +689,27 @@ export class PersonRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING, { withHidden: true }] })
-  getByName(userId: string, personName: string, { withHidden }: PersonNameSearchOptions) {
+  getByName(userId: string, personName: string, options: PersonNameSearchOptions) {
+    const { withHidden } = options;
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
+      .$if(hasLibraryFilter(options), (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('asset_face')
+              .where(requestTableAccess('asset_face'))
+              .innerJoin('asset', (join) =>
+                join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_face.assetId'),
+              )
+              .select('asset.id')
+              .whereRef('asset_face.id', '=', 'person.faceAssetId')
+              .where('asset.deletedAt', 'is', null)
+              .where(libraryFilterExpression(options)),
+          ),
+        ),
+      )
       .selectAll('person')
       .select(withSharing(userId))
       .where('person.ownerId', '=', userId)
@@ -648,6 +724,7 @@ export class PersonRepository {
   getDistinctNames(userId: string, { withHidden }: PersonNameSearchOptions): Promise<PersonNameResponse[]> {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .select(['person.personGroupId', 'person.name'])
       .distinctOn((eb) => eb.fn('lower', ['person.name']))
       .where((eb) => eb.and([eb('person.ownerId', '=', userId), eb('person.name', '!=', '')]))
@@ -661,7 +738,9 @@ export class PersonRepository {
     { ownerId, partnerIds }: { ownerId: string; partnerIds: string[] },
   ): Promise<PersonStatistics> {
     const ownerIds = anyUuid([ownerId, ...partnerIds]);
-    const groupFaces = visibleFaces.select('asset_face.assetId').where('asset_face.personGroupId', '=', personGroupId);
+    const groupFaces = visibleFaces()
+      .select('asset_face.assetId')
+      .where('asset_face.personGroupId', '=', personGroupId);
     return this.db
       .selectFrom(
         groupFaces
@@ -712,12 +791,17 @@ export class PersonRepository {
         .updateTable('person_group')
         .set({ clusterGroupId: newClusterId })
         .where('person_group.id', 'in', (eb) =>
-          eb.selectFrom('person').select('person.personGroupId').where('person.ownerId', '=', userId),
+          eb
+            .selectFrom('person')
+            .where(requestPersonAccess('person'))
+            .select('person.personGroupId')
+            .where('person.ownerId', '=', userId),
         )
         .where(({ not, exists, selectFrom }) =>
           not(
             exists(
               selectFrom('person')
+                .where(requestPersonAccess('person'))
                 .select('person.personGroupId')
                 .whereRef('person.personGroupId', '=', 'person_group.id')
                 .where('person.ownerId', '!=', userId),
@@ -731,12 +815,14 @@ export class PersonRepository {
         .with('shared', (db) =>
           db
             .selectFrom('person')
+            .where(requestPersonAccess('person'))
             .select('person.personGroupId as oldId')
             .distinct()
             .where('person.ownerId', '=', userId)
             .where(({ exists, selectFrom }) =>
               exists(
                 selectFrom('person as other')
+                  .where(requestPersonAccess('other'))
                   .select('other.personGroupId')
                   .whereRef('other.personGroupId', '=', 'person.personGroupId')
                   .where('other.ownerId', '!=', userId),
@@ -910,6 +996,7 @@ export class PersonRepository {
 
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.assetId', 'in', assetIds)
@@ -922,6 +1009,7 @@ export class PersonRepository {
   getRandomFace(personGroupId: string) {
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .selectAll('asset_face')
       .where('asset_face.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
@@ -990,11 +1078,17 @@ export class PersonRepository {
   getForFeatureFaceUpdate({ personGroupId, assetId }: { personGroupId: string; assetId: string }) {
     return this.db
       .selectFrom('asset_face')
+      .where(requestTableAccess('asset_face'))
       .select('asset_face.id')
       .where('asset_face.assetId', '=', assetId)
       .where('asset_face.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
-      .innerJoin('asset', (join) => join.onRef('asset.id', '=', 'asset_face.assetId').on('asset.isOffline', '=', false))
+      .innerJoin('asset', (join) =>
+        join
+          .on(requestLibraryAccess('asset'))
+          .onRef('asset.id', '=', 'asset_face.assetId')
+          .on('asset.isOffline', '=', false),
+      )
       .executeTakeFirst();
   }
 
@@ -1002,6 +1096,7 @@ export class PersonRepository {
   getForMergePerson(personGroupIds: string[]) {
     return this.db
       .selectFrom('person')
+      .where(requestPersonAccess('person'))
       .selectAll('person')
       .where('person.personGroupId', 'in', personGroupIds)
       .execute();

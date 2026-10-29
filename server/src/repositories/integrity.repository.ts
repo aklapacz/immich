@@ -5,6 +5,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, IntegrityReport } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export type ReportPaginationOptions = {
   cursor?: string;
@@ -72,6 +73,7 @@ export class IntegrityRepository {
   getAssetPathsByPaths(paths: string[]) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', AssetFileType.EncodedVideo),
       )
@@ -98,6 +100,7 @@ export class IntegrityRepository {
   getTrackedPaths(paths: string[]) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select('asset.originalPath as path')
       .where('asset.originalPath', 'in', paths)
       .union((eb) =>
@@ -116,6 +119,7 @@ export class IntegrityRepository {
   getAssetCount() {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
   }
@@ -124,6 +128,7 @@ export class IntegrityRepository {
   streamAllAssetPaths() {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', AssetFileType.EncodedVideo),
       )
@@ -142,6 +147,7 @@ export class IntegrityRepository {
       .selectFrom((eb) =>
         eb
           .selectFrom('asset')
+          .where(requestLibraryAccess('asset'))
           .where('asset.deletedAt', 'is', null)
           .select('asset.originalPath as path')
           .select((eb) => [
@@ -181,6 +187,7 @@ export class IntegrityRepository {
   streamAssetChecksums(startMarker?: Date) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.deletedAt', 'is', null)
       .leftJoin('integrity_report', (join) =>
         join
@@ -217,7 +224,11 @@ export class IntegrityRepository {
       .select(['integrity_report.id as reportId', 'integrity_report.path'])
       .where('integrity_report.type', '=', type)
       .$if(type === IntegrityReport.ChecksumFail, (eb) =>
-        eb.leftJoin('asset', 'integrity_report.path', 'asset.originalPath').select('asset.checksum'),
+        eb
+          .leftJoin('asset', (join) =>
+            join.on(requestLibraryAccess('asset')).onRef('integrity_report.path', '=', 'asset.originalPath'),
+          )
+          .select('asset.checksum'),
       )
       .stream();
   }

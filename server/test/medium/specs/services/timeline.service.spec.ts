@@ -28,6 +28,57 @@ beforeAll(async () => {
 
 describe(TimelineService.name, () => {
   describe('getTimeBuckets', () => {
+    it('excludes multiple libraries consistently from counts and loaded assets, retaining uploads and access limits', async () => {
+      const { sut, ctx } = setup();
+      const { user } = await ctx.newUser();
+      const { user: stranger } = await ctx.newUser();
+      const auth = factory.auth({ user });
+      const libraries = await ctx.database
+        .insertInto('library')
+        .values(
+          ['Family', 'Tours', 'Other'].map((name) => ({
+            ownerId: user.id,
+            name,
+            importPaths: [],
+            exclusionPatterns: [],
+          })),
+        )
+        .returningAll()
+        .execute();
+      const visible: string[] = [];
+      for (const [index, libraryId] of [libraries[0].id, libraries[1].id, libraries[2].id, null].entries()) {
+        const { asset } = await ctx.newAsset({ ownerId: user.id, libraryId, localDateTime: new Date('1970-02-12') });
+        await ctx.newExif({ assetId: asset.id, make: 'Canon' });
+        if (index >= 2) visible.push(asset.id);
+      }
+      const { asset: unrelated } = await ctx.newAsset({ ownerId: stranger.id, localDateTime: new Date('1970-02-12') });
+      await ctx.newExif({ assetId: unrelated.id, make: 'Canon' });
+      const excludedLibraryIds = libraries
+        .slice(0, 2)
+        .map((library) => library.id)
+        .join(',');
+      await expect(sut.getTimeBuckets(auth, { excludedLibraryIds })).resolves.toEqual([
+        { count: 2, timeBucket: '1970-02-01' },
+      ]);
+      const bucket = JSON.parse(await sut.getTimeBucket(auth, { timeBucket: '1970-02-01', excludedLibraryIds }));
+      expect(bucket.id.toSorted()).toEqual(visible.toSorted());
+      await expect(sut.getTimeBuckets(auth, { excludeUploads: true })).resolves.toEqual([
+        { count: 3, timeBucket: '1970-02-01' },
+      ]);
+      const externalOnly = JSON.parse(
+        await sut.getTimeBucket(auth, {
+          timeBucket: '1970-02-01',
+          excludedLibraryIds,
+          excludeUploads: true,
+        }),
+      );
+      expect(externalOnly.id).toEqual([visible[0]]);
+      await expect(sut.getTimeBuckets(auth, { excludedLibraryIds, excludeUploads: true })).resolves.toEqual([
+        { count: 1, timeBucket: '1970-02-01' },
+      ]);
+      await expect(sut.getTimeBuckets(auth, {})).resolves.toEqual([{ count: 4, timeBucket: '1970-02-01' }]);
+    });
+
     it('should get time buckets by month', async () => {
       const { sut, ctx } = setup();
       const { user } = await ctx.newUser();

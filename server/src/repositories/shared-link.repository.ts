@@ -19,6 +19,7 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { dummy } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 export type SharedLinkSearchOptions = {
   userId: string;
@@ -30,7 +31,9 @@ const withSharedAssets = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
   return eb
     .selectFrom('shared_link_asset')
     .whereRef('shared_link.id', '=', 'shared_link_asset.sharedLinkId')
-    .innerJoin('asset', 'asset.id', 'shared_link_asset.assetId')
+    .innerJoin('asset', (join) =>
+      join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'shared_link_asset.assetId'),
+    )
     .where('asset.deletedAt', 'is', null)
     .selectAll('asset')
     .orderBy('asset.fileCreatedAt', 'asc');
@@ -89,6 +92,7 @@ export class SharedLinkRepository {
               (eb) =>
                 eb
                   .selectFrom('asset')
+                  .where(requestLibraryAccess('asset'))
                   .selectAll('asset')
                   .whereRef('album_asset.assetId', '=', 'asset.id')
                   .where('asset.deletedAt', 'is', null)
@@ -237,6 +241,7 @@ export class SharedLinkRepository {
         (eb) =>
           eb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .whereRef('asset.id', '=', 'shared_link_asset.assetId')
             .selectAll('asset')
             .innerJoinLateral(withExifInfo, (join) => join.onTrue())

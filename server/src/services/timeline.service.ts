@@ -9,6 +9,10 @@ import { getMyPartnerIds } from 'src/utils/asset.util.js';
 
 @Injectable()
 export class TimelineService extends BaseService {
+  async getTimelineLibraries(auth: AuthDto) {
+    const libraries = await this.libraryRepository.getVisible(auth.user.id);
+    return libraries.map(({ id, name, ownerId }) => ({ id, name, ownerId }));
+  }
   async getTimeBuckets(auth: AuthDto, dto: TimeBucketDto): Promise<TimeBucketsResponseDto[]> {
     await this.timeBucketChecks(auth, dto);
     const timeBucketOptions = await this.buildTimeBucketOptions(auth, dto);

@@ -233,7 +233,7 @@ export class AssetMediaService extends BaseService {
       dto.edited = true;
     }
 
-    const { originalPath, originalFileName, editedPath } = await this.assetRepository.getForOriginal(
+    const { originalPath, originalFileName, editedPath, libraryId } = await this.assetRepository.getForOriginal(
       id,
       dto.edited ?? false,
     );
@@ -244,7 +244,7 @@ export class AssetMediaService extends BaseService {
       path,
       fileName: getFileNameWithoutExtension(originalFileName) + getFilenameExtension(path),
       contentType: mimeTypes.lookup(path),
-      cacheControl: CacheControl.PrivateWithCache,
+      cacheControl: libraryId ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
     });
   }
 
@@ -264,7 +264,7 @@ export class AssetMediaService extends BaseService {
     }
 
     const size = (dto.size ?? AssetMediaSize.THUMBNAIL) as unknown as AssetFileType;
-    const { originalPath, originalFileName, path } = await this.assetRepository.getForThumbnail(
+    const { originalPath, originalFileName, path, libraryId } = await this.assetRepository.getForThumbnail(
       id,
       size,
       dto.edited ?? false,
@@ -293,7 +293,7 @@ export class AssetMediaService extends BaseService {
       fileName,
       path,
       contentType: mimeTypes.lookup(path),
-      cacheControl: CacheControl.PrivateWithCache,
+      cacheControl: libraryId ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
     });
   }
 
@@ -311,7 +311,7 @@ export class AssetMediaService extends BaseService {
     return new ImmichFileResponse({
       path: filepath,
       contentType: mimeTypes.lookup(filepath),
-      cacheControl: CacheControl.PrivateWithCache,
+      cacheControl: asset.libraryId ? CacheControl.PrivateWithoutCache : CacheControl.PrivateWithCache,
     });
   }
 

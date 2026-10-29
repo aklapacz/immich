@@ -1,4 +1,5 @@
 import { getAllPeople, getExploreData, MemorySearchOrder } from '@immich/sdk';
+import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
 import { memoryManager } from '$lib/managers/memory-manager.svelte';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
@@ -19,7 +20,9 @@ export const load = (async ({ url }) => {
   return {
     explore,
     people,
-    memories: memoryManager.memories,
+    memories: memoryManager.memories
+      .map((memory) => ({ ...memory, assets: memory.assets.filter((asset) => libraryFilterManager.matches(asset)) }))
+      .filter((memory) => memory.assets.length > 0),
     meta: {
       title: $t('explore'),
     },

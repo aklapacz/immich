@@ -3,6 +3,8 @@
 </script>
 
 <script lang="ts">
+  import { page } from '$app/state';
+  import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
   import { useActions, type ActionArray } from '$lib/actions/use-actions';
   import NavigationBar from '$lib/components/shared-components/navigation-bar/NavigationBar.svelte';
   import UserSidebar from '$lib/components/shared-components/side-bar/UserSidebar.svelte';
@@ -43,6 +45,11 @@
   );
 
   let scrollbarClass = $derived(scrollbar ? 'immich-scrollbar' : 'scrollbar-hidden');
+  const showLibraryFilter = $derived(
+    /^\/(explore|map|favorites|albums|folders|trash|people|places|memories|recently-added)(\/|$)/.test(
+      page.url.pathname,
+    ),
+  );
   let hasTitleClass = $derived(title ? 'top-16 h-[calc(100%-(--spacing(16)))]' : 'top-0 h-full');
 </script>
 
@@ -80,7 +87,10 @@
           {/if}
         </div>
 
-        {@render buttons?.()}
+        <div class="ms-auto flex items-center gap-2">
+          {@render buttons?.()}
+          {#if showLibraryFilter}<LibraryFilter />{/if}
+        </div>
 
         {#if enabledActions.length > 0}
           <div class="hidden md:block">

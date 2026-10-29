@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { AssetVisibility } from 'src/enum.js';
 import { TimelineService } from 'src/services/timeline.service.js';
+import { PartnerFactory } from 'test/factories/partner.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
+import { factory } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
 describe(TimelineService.name, () => {
@@ -10,6 +12,33 @@ describe(TimelineService.name, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(TimelineService));
+    mocks.library.getSharedLibraryIds.mockResolvedValue([]);
+  });
+
+  describe('getTimelineLibraries', () => {
+    it('only returns public metadata for libraries authorized by the access repository', async () => {
+      const own = factory.library({ ownerId: authStub.admin.user.id });
+      const partner = factory.library();
+      mocks.library.getVisible.mockResolvedValue([own, partner]);
+      const share = PartnerFactory.create({
+        sharedById: partner.ownerId,
+        sharedWithId: authStub.admin.user.id,
+        inTimeline: true,
+      });
+      mocks.partner.getAll.mockResolvedValue([
+        {
+          ...share,
+          sharedBy: { ...share.sharedBy, profileChangedAt: share.sharedBy.profileChangedAt.toISOString() },
+          sharedWith: { ...share.sharedWith, profileChangedAt: share.sharedWith.profileChangedAt.toISOString() },
+        },
+      ]);
+      await expect(sut.getTimelineLibraries(authStub.admin)).resolves.toEqual([
+        { id: own.id, name: own.name, ownerId: own.ownerId },
+        { id: partner.id, name: partner.name, ownerId: partner.ownerId },
+      ]);
+      expect(mocks.library.getVisible).toHaveBeenCalledWith(authStub.admin.user.id);
+      expect(mocks.library.getAll).not.toHaveBeenCalled();
+    });
   });
 
   describe('getTimeBuckets', () => {

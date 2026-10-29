@@ -33,7 +33,7 @@
   let recents = $derived(
     getFieldItems(data.explore, 'createdAt').sort((a, b) => new Date(b.value).getTime() - new Date(a.value).getTime()),
   );
-  let people = $state(data.people.people);
+  let people = $derived(data.people.people);
   let memories = $derived(
     data.memories.map((memory) => ({
       id: memory.id,
@@ -48,11 +48,7 @@
   let hasPeople = $derived(data.people.total > 0);
 
   const onPersonThumbnailReady = ({ id }: { id: string }) => {
-    for (const person of people) {
-      if (person.id === id) {
-        person.updatedAt = new Date().toISOString();
-      }
-    }
+    people = people.map((person) => (person.id === id ? { ...person, updatedAt: new Date().toISOString() } : person));
   };
 
   const onViewAsset = async (id: string) => {

@@ -10,6 +10,7 @@ import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { anyUuid, asUuid, withDefaultVisibility } from 'src/utils/database.js';
+import { requestLibraryAccess } from 'src/utils/library-access.js';
 
 // Maximum number of candidate duplicates to return from vector search
 const DUPLICATE_SEARCH_LIMIT = 64;
@@ -39,6 +40,7 @@ export class DuplicateRepository {
         .with('duplicates', (qb) =>
           qb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .$call(withDefaultVisibility)
             // Use innerJoinLateral to build a composite object per asset that includes
             // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
@@ -95,6 +97,7 @@ export class DuplicateRepository {
       .with('singletons', (qb) =>
         qb
           .selectFrom('asset')
+          .where(requestLibraryAccess('asset'))
           .select('duplicateId')
           .where('ownerId', '=', asUuid(userId))
           .where('duplicateId', 'is not', null)
@@ -115,6 +118,7 @@ export class DuplicateRepository {
   async get(duplicateId: string): Promise<{ duplicateId: string; assets: MapAsset[] } | undefined> {
     const result = await this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .$call(withDefaultVisibility)
       // Use innerJoinLateral to build a composite object per asset that includes
       // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
@@ -197,6 +201,7 @@ export class DuplicateRepository {
         .with('cte', (qb) =>
           qb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .$call(withDefaultVisibility)
             .select([
               'asset.id as assetId',

@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
+import { LibraryFilterDto } from 'src/dtos/library-filter.dto.js';
 import { PersonResponseDto } from 'src/dtos/person.dto.js';
 import {
   LargeAssetSearchDto,
@@ -98,8 +99,8 @@ export class SearchController {
     description: 'Retrieve data for the explore section, such as popular people and places.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getExploreData(@Auth() auth: AuthDto): Promise<SearchExploreResponseDto[]> {
-    return this.service.getExploreData(auth);
+  getExploreData(@Auth() auth: AuthDto, @Query() filter: LibraryFilterDto): Promise<SearchExploreResponseDto[]> {
+    return this.service.getExploreData(auth, filter);
   }
 
   @Get('person')
@@ -132,8 +133,8 @@ export class SearchController {
       'Retrieve a list of assets with each asset belonging to a different city. This endpoint is used on the places pages to show a single thumbnail for each city the user has assets in.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAssetsByCity(@Auth() auth: AuthDto): Promise<AssetResponseDto[]> {
-    return this.service.getAssetsByCity(auth);
+  getAssetsByCity(@Auth() auth: AuthDto, @Query() filter: LibraryFilterDto): Promise<AssetResponseDto[]> {
+    return this.service.getAssetsByCity(auth, filter);
   }
 
   @Get('suggestions')

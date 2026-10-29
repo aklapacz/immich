@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto, invalidate } from '$app/navigation';
   import emptyFoldersUrl from '$lib/assets/empty-folders.svg';
+  import LibraryAccess from '$lib/components/admin-page/LibraryAccess.svelte';
   import AdminCard from '$lib/components/AdminCard.svelte';
   import AdminPageLayout from '$lib/components/layouts/AdminPageLayout.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
@@ -69,6 +70,7 @@
         <ServerStatisticsCard icon={mdiChartPie} title={$t('usage')} valuePromise={usagePromise} />
       </div>
 
+      {#key library.id}<LibraryAccess libraryId={library.id} />{/key}
       <AdminCard icon={mdiFolderOutline} title={$t('folders')} headerAction={AddFolder}>
         {#if library.importPaths.length === 0}
           <EmptyPlaceholder

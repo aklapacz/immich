@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { type Kysely, type NotNull, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
-import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
+import { AlbumUserRole, AssetVisibility, UserStatus } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
+import { albumContentAccess, libraryAccessPolicy, requestLibraryAccess } from 'src/utils/library-access.js';
 
 class ActivityAccess {
   constructor(private db: Kysely<DB>) {}
@@ -72,6 +74,18 @@ class ActivityAccess {
 
 class AlbumAccess {
   constructor(private db: Kysely<DB>) {}
+
+  async checkContentAccess(userId: string, albumIds: Set<string>) {
+    if (albumIds.size === 0) return new Set<string>();
+    const albums = await this.db
+      .selectFrom('album')
+      .select('album.id')
+      .where('album.id', 'in', [...albumIds])
+      .where('album.deletedAt', 'is', null)
+      .where(albumContentAccess(userId))
+      .execute();
+    return new Set(albums.map((album) => album.id));
+  }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
@@ -143,6 +157,36 @@ class AlbumAccess {
 class AssetAccess {
   constructor(private db: Kysely<DB>) {}
 
+  async checkLibraryGrant(userId: string, ids: Set<string>) {
+    if (ids.size === 0) return new Set<string>();
+    const assets = await this.db
+      .selectFrom('asset')
+      .where(requestLibraryAccess())
+      .innerJoin('library_user', 'library_user.libraryId', 'asset.libraryId')
+      .innerJoin('user', 'user.id', 'library_user.userId')
+      .where('library_user.userId', '=', userId)
+      .where('user.deletedAt', 'is', null)
+      .where('user.status', '=', UserStatus.Active)
+      .where('asset.visibility', 'in', [AssetVisibility.Timeline, AssetVisibility.Archive])
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.id', 'in', [...ids])
+      .select('asset.id')
+      .execute();
+    return new Set(assets.map((a) => a.id));
+  }
+
+  async checkLibraryPolicy(userId: string | undefined, ids: Set<string>, sharedLink = false) {
+    if (ids.size === 0) return new Set<string>();
+    const auth = { user: { id: userId }, sharedLink: sharedLink ? {} : undefined } as AuthDto;
+    const assets = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.id', 'in', [...ids])
+      .where(libraryAccessPolicy(auth))
+      .execute();
+    return new Set(assets.map((a) => a.id));
+  }
+
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
   async checkAlbumAccess(userId: string, assetIds: Set<string>) {
@@ -155,7 +199,10 @@ class AssetAccess {
       .selectFrom('album')
       .innerJoin('album_asset as albumAssets', 'album.id', 'albumAssets.albumId')
       .innerJoin('asset', (join) =>
-        join.onRef('asset.id', '=', 'albumAssets.assetId').on('asset.deletedAt', 'is', null),
+        join
+          .on(requestLibraryAccess('asset'))
+          .onRef('asset.id', '=', 'albumAssets.assetId')
+          .on('asset.deletedAt', 'is', null),
       )
       .leftJoin('album_user as albumUsers', 'albumUsers.albumId', 'album.id')
       .leftJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
@@ -193,6 +240,7 @@ class AssetAccess {
 
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select('asset.id')
       .where('asset.id', 'in', [...assetIds])
       .where('asset.ownerId', '=', userId)
@@ -213,7 +261,12 @@ class AssetAccess {
       .innerJoin('user as sharedBy', (join) =>
         join.onRef('sharedBy.id', '=', 'partner.sharedById').on('sharedBy.deletedAt', 'is', null),
       )
-      .innerJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'sharedBy.id').on('asset.deletedAt', 'is', null))
+      .innerJoin('asset', (join) =>
+        join
+          .on(requestLibraryAccess('asset'))
+          .onRef('asset.ownerId', '=', 'sharedBy.id')
+          .on('asset.deletedAt', 'is', null),
+      )
       .select('asset.id')
       .where('partner.sharedWithId', '=', userId)
       .where((eb) =>
@@ -240,11 +293,17 @@ class AssetAccess {
       .leftJoin('album', (join) => join.onRef('album.id', '=', 'shared_link.albumId').on('album.deletedAt', 'is', null))
       .leftJoin('shared_link_asset', 'shared_link_asset.sharedLinkId', 'shared_link.id')
       .leftJoin('asset', (join) =>
-        join.onRef('asset.id', '=', 'shared_link_asset.assetId').on('asset.deletedAt', 'is', null),
+        join
+          .on(requestLibraryAccess('asset'))
+          .onRef('asset.id', '=', 'shared_link_asset.assetId')
+          .on('asset.deletedAt', 'is', null),
       )
       .leftJoin('album_asset', 'album_asset.albumId', 'album.id')
       .leftJoin('asset as albumAssets', (join) =>
-        join.onRef('albumAssets.id', '=', 'album_asset.assetId').on('albumAssets.deletedAt', 'is', null),
+        join
+          .on(requestLibraryAccess('albumAssets'))
+          .onRef('albumAssets.id', '=', 'album_asset.assetId')
+          .on('albumAssets.deletedAt', 'is', null),
       )
       .select([
         'asset.id as assetId',
@@ -293,7 +352,7 @@ class AssetFileAccess {
     return this.db
       .selectFrom('asset_file')
       .select('asset_file.id')
-      .innerJoin('asset', 'asset.id', 'asset_file.assetId')
+      .innerJoin('asset', (join) => join.on(requestLibraryAccess('asset')).onRef('asset.id', '=', 'asset_file.assetId'))
       .$if(!hasElevatedPermission, (eb) => eb.where('asset.visibility', '!=', AssetVisibility.Locked))
       .where('asset.ownerId', '=', userId)
       .where('asset_file.id', 'in', [...fileIds])
@@ -334,6 +393,7 @@ class DuplicateAccess {
 
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .select('asset.duplicateId')
       .where('asset.duplicateId', 'in', [...duplicateIds])
       .where('asset.ownerId', '=', userId)
@@ -581,7 +641,12 @@ class PersonAccess {
     return this.db
       .selectFrom('asset_face')
       .select('asset_face.id')
-      .leftJoin('asset', (join) => join.onRef('asset.id', '=', 'asset_face.assetId').on('asset.deletedAt', 'is', null))
+      .leftJoin('asset', (join) =>
+        join
+          .on(requestLibraryAccess('asset'))
+          .onRef('asset.id', '=', 'asset_face.assetId')
+          .on('asset.deletedAt', 'is', null),
+      )
       .where('asset_face.id', 'in', [...assetFaceIds])
       .where('asset.ownerId', '=', userId)
       .execute()

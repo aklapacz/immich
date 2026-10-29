@@ -20,6 +20,7 @@ import { page } from '$app/state';
 import { QueryParameter } from '$lib/constants';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import { userPreferencesManager } from '$lib/managers/user-preferences-manager.svelte';
 import { Route } from '$lib/route';
@@ -82,7 +83,14 @@ class MemoryManager {
     }
   }
 
-  refresh() {
+  #libraryKey = '';
+  async refresh() {
+    const key = JSON.stringify(libraryFilterManager.options);
+    if (this.#libraryKey !== key) {
+      this.#libraryKey = key;
+      await this.#loading;
+      this.clearCache();
+    }
     return this.initialize();
   }
 
@@ -290,7 +298,7 @@ class MemoryManager {
       return;
     }
 
-    if (memory.assets.length === 1) {
+    if (memory.assets.length === 1 && !libraryFilterManager.active) {
       await this.#deleteMemory(memoryId);
       return;
     }
@@ -337,7 +345,12 @@ class MemoryManager {
   }
 
   private async load(page: number) {
-    const items = await searchMemories({ ...this.#filters, page });
+    const key = JSON.stringify(libraryFilterManager.options);
+    const items = await searchMemories({ ...this.#filters, size: this.#filters.size ?? 250, page });
+    if (key !== JSON.stringify(libraryFilterManager.options)) {
+      this.#loading = undefined;
+      return;
+    }
 
     if (this.#queued) {
       this.#queued = false;

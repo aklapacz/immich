@@ -7,6 +7,7 @@ import {
   type AssetResponseDto,
 } from '@immich/sdk';
 import { eventManager } from '$lib/managers/event-manager.svelte';
+import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
 import { TreeNode } from '$lib/utils/tree-utils';
 
 type AssetCache = {
@@ -16,6 +17,7 @@ type AssetCache = {
 class FoldersStore {
   folders = $state.raw<TreeNode | null>(null);
   private initialized = false;
+  private filterKey = '';
   private assets = $state<AssetCache>({});
 
   constructor() {
@@ -25,10 +27,13 @@ class FoldersStore {
   }
 
   async fetchTree(): Promise<TreeNode> {
+    const key = this.ensureFilter();
     if (this.initialized) {
       return this.folders!;
     }
-    this.folders = TreeNode.fromPaths(await getUniqueOriginalPaths());
+    const paths = await getUniqueOriginalPaths();
+    if (key !== JSON.stringify(libraryFilterManager.options)) return this.fetchTree();
+    this.folders = TreeNode.fromPaths(paths);
     this.folders.collapse();
     this.initialized = true;
     return this.folders;
@@ -38,18 +43,31 @@ class FoldersStore {
     this.assets = {};
   }
 
-  async refreshAssetsByPath(path: string) {
-    return (this.assets[path] = await getAssetsByOriginalPath({ path }));
+  async refreshAssetsByPath(path: string): Promise<AssetResponseDto[]> {
+    const key = this.ensureFilter();
+    const assets = await getAssetsByOriginalPath({ path });
+    if (key !== JSON.stringify(libraryFilterManager.options)) return this.refreshAssetsByPath(path);
+    return (this.assets[path] = assets);
   }
 
   async fetchAssetsByPath(path: string) {
-    return (this.assets[path] ??= await getAssetsByOriginalPath({ path }));
+    this.ensureFilter();
+    return this.assets[path] ?? (await this.refreshAssetsByPath(path));
   }
 
-  clearCache() {
+  private ensureFilter() {
+    const key = JSON.stringify(libraryFilterManager.options);
+    if (this.filterKey !== key) {
+      this.clearCache(true);
+      this.filterKey = key;
+    }
+    return key;
+  }
+
+  clearCache(keepTree = false) {
     this.initialized = false;
     this.assets = {};
-    this.folders = null;
+    if (!keepTree) this.folders = null;
   }
 }
 

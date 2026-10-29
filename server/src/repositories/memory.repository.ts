@@ -18,6 +18,8 @@ import { type YearMonthDay } from 'src/repositories/asset.repository.js';
 import { DB } from 'src/schema/index.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 import { asLocalTime } from 'src/utils/date.js';
+import { libraryAccessContext, requestLibraryAccess } from 'src/utils/library-access.js';
+import { hasLibraryFilter, libraryFilterExpression } from 'src/utils/library-filter.js';
 
 const asMakeDate = (eb: ExpressionBuilder<DB, 'asset'>, { year, month, day }: YearMonthDay) =>
   eb.fn('make_date', [sql`${year}::int`, sql`${month}::int`, sql`${day}::int`]);
@@ -58,7 +60,38 @@ export class MemoryRepository implements IBulkAsset {
           : qb.where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', now)]));
       })
       .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
-      .where('ownerId', '=', ownerId);
+      .where('ownerId', '=', ownerId)
+      .$if(hasLibraryFilter(dto) || !!libraryAccessContext.getStore(), (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('asset')
+              .where(requestLibraryAccess('asset'))
+              .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
+              .select('asset.id')
+              .whereRef('memory_asset.memoriesId', '=', 'memory.id')
+              .where('asset.deletedAt', 'is', null)
+              .where('asset.visibility', '=', AssetVisibility.Timeline)
+              .where(libraryFilterExpression(dto))
+              .where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('asset_face')
+                      .innerJoin('person', (join) =>
+                        join
+                          .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
+                          .onRef('person.ownerId', '=', 'asset.ownerId'),
+                      )
+                      .select('asset_face.id')
+                      .whereRef('asset_face.assetId', '=', 'asset.id')
+                      .where('person.isHidden', '=', true),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      );
   }
 
   @GenerateSql(
@@ -83,11 +116,13 @@ export class MemoryRepository implements IBulkAsset {
         jsonArrayFrom(
           eb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .selectAll('asset')
             .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
             .where('asset.deletedAt', 'is', null)
+            .$if(hasLibraryFilter(dto), (qb) => qb.where(libraryFilterExpression(dto)))
             .where((eb) =>
               eb.not(
                 eb.exists(
@@ -127,6 +162,7 @@ export class MemoryRepository implements IBulkAsset {
   private personAssets(ownerId: string, personGroupId: string) {
     return this.db
       .selectFrom('asset')
+      .where(requestLibraryAccess('asset'))
       .where('asset.ownerId', '=', ownerId)
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where('asset.deletedAt', 'is', null)
@@ -260,6 +296,7 @@ export class MemoryRepository implements IBulkAsset {
         jsonArrayFrom(
           eb
             .selectFrom('asset')
+            .where(requestLibraryAccess('asset'))
             .selectAll('asset')
             .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
