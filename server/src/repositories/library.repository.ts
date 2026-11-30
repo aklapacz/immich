@@ -36,6 +36,16 @@ export class LibraryRepository {
   }
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
+  migrationTransaction<T>(work: (tx: import('kysely').Transaction<DB>) => Promise<T>) {
+    return this.db.transaction().execute(work);
+  }
+
+  async getMigrationSourceLibraries(ownerId: string, ids: string[]) {
+    const rows = await this.db.selectFrom('asset').select('libraryId').distinct()
+      .where('ownerId', '=', ownerId).where('id', 'in', ids).where('deletedAt', 'is', null).execute();
+    return rows.map((row) => row.libraryId);
+  }
+
   getVisible(userId: string) {
     return this.db
       .selectFrom('library')

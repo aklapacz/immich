@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MigrateLibraryAction from '$lib/components/timeline/actions/MigrateLibraryAction.svelte';
   import LibraryFilter from '$lib/components/timeline/LibraryFilter.svelte';
   import { libraryFilterManager } from '$lib/managers/library-filter.svelte';
   import { goto, invalidate, onNavigate } from '$app/navigation';
@@ -476,6 +477,7 @@
           <DownloadAction menuItem filename={album.albumName} />
           {#if assetMultiSelectManager.isAllUserOwned}
             <ActionMenuItem action={StackActions.Stack} />
+        <MigrateLibraryAction />
             <ActionMenuItem action={StackActions.Unstack} />
             <ChangeDate menuItem />
             <ChangeDescription menuItem />

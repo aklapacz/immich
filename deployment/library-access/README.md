@@ -92,3 +92,24 @@ Die Bibliotheksauswahl enthaelt nur eigene oder explizit freigegebene Bibliothek
 Sie wird bei einem Benutzerwechsel und bei Rueckkehr ins Browserfenster neu geladen;
 veraltete Antworten des vorherigen Benutzers werden verworfen. Die Administration
 zeigt weiterhin alle Bibliotheken, um deren Rechte verwalten zu koennen.
+
+## Bibliotheksmigration zwischen Mounts
+
+Der Server versucht zuerst einen Hardlink. Bei EXDEV kann er das Ziel über SMB adressieren, um das ursprüngliche Erstellungsdatum einzustellen. Der SMB-Pfad und der lokale Containerpfad müssen dieselbe Datei bezeichnen. Ein zufälliger Prüfwert in einer temporären Datei überprüft diese Zuordnung. Quelle und Ziel werden per SHA-256 verglichen. Vor der Freigabe werden unter anderem SMB-Erstellungszeit, native Dateizeiten, Eigentümer, Modus und erweiterte Attribute geprüft. Falls Samba ausschließlich einen abweichenden Windows-Zeitstempel speichern kann, bleibt die Quelle erhalten. Die SMB-Zeitauflösung beträgt 100 ns.
+
+Für den NAS-Dienst immich-server die Konfigurationsdatei als nur lesbares Secret einbinden und die Umgebungsvariable IMMICH_MIGRATION_SMB_CONFIG auf ihren Containerpfad setzen, beispielsweise /run/secrets/immich-migration-smb.json. Die Zugangsdaten nur auf der NAS speichern. Beispielinhalt mit Platzhaltern:
+
+```json
+{
+  "username": "<DSM-Benutzer>",
+  "password": "<Passwort>",
+  "roots": [
+    {
+      "mount": "/mnt/fotos-touren",
+      "unc": "\\\\FileServer\\Fotos und Filme\\Fotos Touren"
+    }
+  ]
+}
+```
+
+Für jedes gewünschte Ziel einen passenden Eintrag verwenden. Für interne Ziele muss auch deren tatsächliche Freigabe zugeordnet werden. Der Container braucht Schreibzugriff auf den Ziel-Mount. Das SMB-Konto braucht dort Lesezugriff und das Recht, Dateiattribute zu schreiben. Mit entbehrlichen Testdateien auf der konkreten DSM-Freigabe prüfen. Bei inkompatiblen Attributen meldet die Migration einen Fehler für die Gruppe.

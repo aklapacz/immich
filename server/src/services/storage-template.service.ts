@@ -2,6 +2,14 @@ import { Injectable } from '@nestjs/common';
 import handlebar from 'handlebars';
 import { DateTime } from 'luxon';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { access, lstat, mkdir, open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import picomatch from 'picomatch';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import type { MigrateLibraryAssetsDto } from 'src/dtos/library.dto.js';
+import { migrationFolder } from 'src/utils/migration-folder.js';
+import { stageGeneratedSidecar, stageMigrationFile } from 'src/utils/migration-file.js';
 import sanitize from 'sanitize-filename';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobOf, StorageAsset } from 'src/types.js';
@@ -13,6 +21,8 @@ import {
   AssetPathType,
   AssetType,
   DatabaseLock,
+  ChecksumAlgorithm,
+  Permission,
   JobName,
   JobStatus,
   QueueName,
@@ -265,6 +275,270 @@ export class StorageTemplateService extends BaseService {
     });
   }
 
+  async migrateLibraryAssets(auth: AuthDto, dto: MigrateLibraryAssetsDto) {
+    const ownerId = auth.user.id;
+    const user = await this.userRepository.get(ownerId, {});
+    const storageLabel = user?.storageLabel ?? null;
+    const done = new Set<string>();
+    const results: { ids: string[]; moved: boolean; message?: string }[] = [];
+    for (const id of new Set(dto.assetIds)) {
+      if (done.has(id)) {
+        continue;
+      }
+      let ids = [id];
+      const staged: Awaited<ReturnType<typeof stageMigrationFile>>[] = [];
+      let committed = false;
+      let awaitingCommit = false;
+      try {
+        await this.libraryRepository.migrationTransaction(async (tx) => {
+          const target = dto.libraryId
+            ? await tx
+                .selectFrom('library')
+                .selectAll()
+                .where('id', '=', dto.libraryId)
+                .where('ownerId', '=', ownerId)
+                .where('deletedAt', 'is', null)
+                .forShare()
+                .executeTakeFirstOrThrow()
+            : null;
+          if (
+            target ? !dto.importPath || !target.importPaths.includes(dto.importPath) : dto.importPath || dto.customName
+          ) {
+            throw new Error('Invalid migration destination');
+          }
+          const seed = await tx
+            .selectFrom('asset')
+            .selectAll()
+            .where('id', '=', id)
+            .where('ownerId', '=', ownerId)
+            .where('deletedAt', 'is', null)
+            .executeTakeFirstOrThrow();
+          const members = await tx
+            .selectFrom('asset')
+            .selectAll()
+            .where(seed.stackId ? 'stackId' : 'id', '=', seed.stackId ?? id)
+            .orderBy('id')
+            .forUpdate()
+            .execute();
+          if (!members.some((member) => member.id === id)) {
+            throw new Error('Stack membership changed');
+          }
+          const motionParents = new Map(members.filter((a) => a.livePhotoVideoId).map((a) => [a.livePhotoVideoId!, a]));
+          const motionIds = [...motionParents.keys()].filter((key) => !members.some((a) => a.id === key));
+          const motion = motionIds.length
+            ? await tx.selectFrom('asset').selectAll().where('id', 'in', motionIds).orderBy('id').forUpdate().execute()
+            : [];
+          if (motion.length !== motionIds.length) {
+            throw new Error('Missing Live Photo companion');
+          }
+          const assets = [...members, ...motion];
+          if (assets.some((a) => a.ownerId !== ownerId || a.deletedAt || a.isOffline)) {
+            throw new Error('Group contains an unavailable asset');
+          }
+          ids = assets.map((a) => a.id);
+          await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
+          for (const asset of assets) {
+            if (asset.libraryId === dto.libraryId) {
+              throw new Error('Asset already belongs to this library');
+            }
+            const parent = motionParents.get(asset.id) ?? asset;
+            const filename = asset.originalFileName;
+            if (!filename || /[/\\\\]/u.test(filename) || ['.', '..'].includes(filename)) {
+              throw new Error('Invalid original filename');
+            }
+            let root: string;
+            let destination: string;
+            if (target && dto.importPath) {
+              root = dto.importPath;
+              const metadata = await tx
+                .selectFrom('asset_exif')
+                .select(['dateTimeOriginal', 'timeZone'])
+                .where('assetId', '=', parent.id)
+                .executeTakeFirst();
+              // Match DetailPanelDate, including metadata extracted from XMP sidecars.
+              const date =
+                metadata?.timeZone && metadata.dateTimeOriginal
+                  ? DateTime.fromJSDate(metadata.dateTimeOriginal, { zone: metadata.timeZone })
+                  : DateTime.fromJSDate(parent.localDateTime, { zone: 'UTC' });
+              destination = path.join(migrationFolder(root, date.year, date.month, dto.customName), path.basename(asset.originalPath));
+              if (
+                target.exclusionPatterns.some((pattern) => picomatch.isMatch(destination, pattern, { nocase: true }))
+              ) {
+                throw new Error('Destination is excluded by the library');
+              }
+            } else {
+              const record = await this.assetJobRepository.getForStorageTemplateJob(asset.id, { includeHidden: true });
+              if (!record) {
+                throw new Error('Asset metadata is unavailable');
+              }
+              const still =
+                parent.id === asset.id ? undefined : await this.assetJobRepository.getForStorageTemplateJob(parent.id);
+              destination = await this.getInternalMigrationPath(record, { storageLabel, filename }, still);
+              const config = await this.getConfig({ withCache: true });
+              root = config.storageTemplate.enabled
+                ? StorageCore.getLibraryFolder({ id: ownerId, storageLabel })
+                : StorageCore.getFolderLocation(StorageFolder.Upload, ownerId);
+            }
+            const relative = path.relative(root, path.dirname(destination));
+            if (
+              relative.split(path.sep).includes('..') ||
+              path.isAbsolute(relative) ||
+              destination === asset.originalPath
+            ) {
+              throw new Error('Invalid destination path');
+            }
+            if (!target) {
+              await mkdir(root, { recursive: true });
+            }
+            let directory = root;
+            for (const segment of relative.split(path.sep).filter(Boolean)) {
+              directory = path.join(directory, segment);
+              await mkdir(directory).catch((error) => {
+                if (error.code !== 'EEXIST') throw error;
+              });
+              if (!(await lstat(directory)).isDirectory()) throw new Error('Invalid destination directory');
+            }
+            const files = await tx
+              .selectFrom('asset_file')
+              .selectAll()
+              .where('assetId', '=', asset.id)
+              .where('type', '=', AssetFileType.Sidecar)
+              .forUpdate()
+              .execute();
+            const sidecarCandidates = new Set([
+              asset.originalPath + '.xmp',
+              path.join(
+                path.dirname(asset.originalPath),
+                path.basename(asset.originalPath, path.extname(asset.originalPath)) + '.xmp',
+              ),
+            ]);
+            for (const candidate of sidecarCandidates) {
+              if (
+                !files.some((f) => f.path === candidate) &&
+                (await this.storageRepository.checkFileExists(candidate))
+              ) {
+                if (files.some((file) => !file.isEdited)) throw new Error('Multiple XMP sidecars match this asset');
+                const discovered = await tx.insertInto('asset_file')
+                  .values({ assetId: asset.id, type: AssetFileType.Sidecar, path: candidate, isEdited: false })
+                  .returningAll().executeTakeFirstOrThrow();
+                files.push(discovered);
+              }
+            }
+            const moves = [
+              { source: asset.originalPath, target: destination },
+              ...files.map((file) => {
+                const original = path.basename(asset.originalPath);
+                const sidecar = path.basename(file.path);
+                const suffix = sidecar.startsWith(original + '.') ? sidecar.slice(original.length) : '.xmp';
+                return {
+                  source: file.path,
+                  target:
+                    target && !sidecar.startsWith(original + '.')
+                      ? path.join(directory, sidecar)
+                      : destination + suffix,
+                };
+              }),
+            ];
+            let mediaBirth: bigint | undefined;
+            for (const [index, move] of moves.entries()) {
+              const otherOriginal = await tx
+                .selectFrom('asset')
+                .select('id')
+                .where('originalPath', '=', move.source)
+                .where('id', '!=', asset.id)
+                .executeTakeFirst();
+              const otherFile = await tx
+                .selectFrom('asset_file')
+                .select('id')
+                .where('path', '=', move.source)
+                .where('assetId', '!=', asset.id)
+                .executeTakeFirst();
+              if (otherOriginal || otherFile) throw new Error('Another asset uses the source file');
+              await access(path.dirname(move.source), constants.W_OK | constants.X_OK);
+              const sidecarBirth = index > 0 && !files[index - 1].isEdited ? mediaBirth : undefined;
+              const stagedFile = await stageMigrationFile(move.source, move.target, sidecarBirth);
+              staged.push(stagedFile);
+              if (index === 0) mediaBirth = stagedFile.fallbackBirth;
+            }
+            if (mediaBirth !== undefined && !files.some((file) => !file.isEdited)) {
+              const sidecarPath = destination + '.xmp';
+              staged.push(await stageGeneratedSidecar(sidecarPath, mediaBirth));
+              await tx.insertInto('asset_file')
+                .values({ assetId: asset.id, type: AssetFileType.Sidecar, path: sidecarPath, isEdited: false })
+                .execute();
+            }
+            for (const [index, file] of files.entries()) {
+              await tx
+                .updateTable('asset_file')
+                .set({ path: moves[index + 1].target })
+                .where('id', '=', file.id)
+                .execute();
+            }
+            let checksum = asset.checksum;
+            const checksumAlgorithm = target ? ChecksumAlgorithm.sha1Path : ChecksumAlgorithm.sha1File;
+            if (target) {
+              checksum = this.cryptoRepository.hashSha1('path:' + destination);
+            } else if (asset.checksumAlgorithm !== ChecksumAlgorithm.sha1File) {
+              const handle = await open(destination, constants.O_RDONLY | constants.O_NOATIME);
+              try {
+                const hash = createHash('sha1');
+                for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+                checksum = hash.digest();
+              } finally {
+                await handle.close();
+              }
+            }
+            await tx
+              .updateTable('asset')
+              .set({
+                checksum,
+                checksumAlgorithm,
+                libraryId: dto.libraryId,
+                originalPath: destination,
+                isExternal: !!target,
+              })
+              .where('id', '=', asset.id)
+              .execute();
+          }
+          for (const move of staged) await move.verify();
+          awaitingCommit = true;
+        });
+        committed = true;
+        for (const move of staged) {
+          await move.finish();
+        }
+        results.push({ ids, moved: true });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const cleanupErrors: string[] = [];
+        if (!committed && !awaitingCommit) {
+          for (const move of staged.reverse()) {
+            try {
+              await move.rollback();
+            } catch (cleanupError) {
+              cleanupErrors.push(String(cleanupError));
+            }
+          }
+        }
+        if (awaitingCommit && !committed)
+          cleanupErrors.push('Commit outcome requires verification. Both file locations were retained.');
+        if (committed) cleanupErrors.push('Destination recorded. Source cleanup is incomplete.');
+        results.push({ ids, moved: committed, message: [message, ...cleanupErrors].join('; ') });
+      }
+      for (const member of ids) done.add(member);
+    }
+    return results;
+  }
+
+  async getInternalMigrationPath(asset: StorageAsset, metadata: MoveAssetMetadata, stillPhoto?: StorageAsset) {
+    const { storageTemplate } = await this.getConfig({ withCache: true });
+    if (storageTemplate.enabled) {
+      return this.getTemplatePath(asset, metadata, stillPhoto);
+    }
+
+    const filename = asset.id + getFilenameExtension(asset.originalPath);
+    return StorageCore.getNestedPath(StorageFolder.Upload, asset.ownerId, filename);
+  }
   private async getTemplatePath(
     asset: StorageAsset,
     metadata: MoveAssetMetadata,

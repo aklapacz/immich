@@ -6,20 +6,35 @@ import {
   LibraryAccessResponseDto,
   LibraryResponseDto,
   LibraryStatsResponseDto,
+  MigrateLibraryAssetsDto,
+  MigrationSelectionDto,
   UpdateLibraryAccessDto,
   UpdateLibraryDto,
   ValidateLibraryDto,
   ValidateLibraryResponseDto,
 } from 'src/dtos/library.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
-import { Authenticated } from 'src/middleware/auth.guard.js';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
+import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
+import { StorageTemplateService } from 'src/services/storage-template.service.js';
 import { LibraryService } from 'src/services/library.service.js';
 import { UUIDParamDto } from 'src/validation.js';
 
 @ApiTags(ApiTag.Libraries)
 @Controller('libraries')
 export class LibraryController {
-  constructor(private service: LibraryService) {}
+  constructor(
+    private service: LibraryService,
+    private storageTemplate: StorageTemplateService,
+  ) {}
+
+  @Post('migrate')
+  @HttpCode(HttpStatus.OK)
+  @ApiExcludeEndpoint()
+  @Authenticated({ permission: Permission.AssetDelete })
+  migrateAssets(@Auth() auth: AuthDto, @Body() dto: MigrateLibraryAssetsDto) {
+    return this.storageTemplate.migrateLibraryAssets(auth, dto);
+  }
 
   @Get()
   @Authenticated({ permission: Permission.LibraryRead, admin: true })
@@ -43,6 +58,20 @@ export class LibraryController {
     return this.service.create(dto);
   }
 
+  @Post('migration-destinations')
+  @HttpCode(HttpStatus.OK)
+  @ApiExcludeEndpoint()
+  @Authenticated({ permission: Permission.AssetUpdate })
+  async getSelectionDestinations(@Auth() auth: AuthDto, @Body() dto: MigrationSelectionDto) {
+    return this.service.getMigrationDestinations(auth.user.id, dto.assetIds);
+  }
+
+  @Get('migration-destinations')
+  @ApiExcludeEndpoint()
+  @Authenticated({ permission: Permission.AssetUpdate })
+  getMigrationDestinations(@Auth() auth: AuthDto) {
+    return this.service.getMigrationDestinations(auth.user.id);
+  }
   @Get(':id/access')
   @Authenticated({ permission: Permission.LibraryRead, admin: true })
   getLibraryAccess(@Param() { id }: UUIDParamDto): Promise<LibraryAccessResponseDto[]> {

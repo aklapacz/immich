@@ -35,6 +35,19 @@ describe(LibraryService.name, () => {
     expect(sut).toBeDefined();
   });
 
+  it('offers internal storage and writable import roots owned by the user', async () => {
+    const ownerId = newUuid();
+    const owned = factory.library({ ownerId, importPaths: ['/archive', '/readonly'] });
+    const shared = factory.library({ ownerId: newUuid(), importPaths: ['/shared'] });
+    mocks.library.getVisible.mockResolvedValue([owned, shared]);
+    mocks.storage.checkFileExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(sut.getMigrationDestinations(ownerId)).resolves.toEqual([
+      { libraryId: null, name: 'Internal library', importPath: null },
+      { libraryId: owned.id, name: owned.name, importPath: '/archive' },
+    ]);
+    expect(mocks.storage.checkFileExists).toHaveBeenCalledTimes(2);
+  });
   describe('onConfigInit', () => {
     it('should init cron job and handle config changes', async () => {
       mocks.cron.create.mockResolvedValue();

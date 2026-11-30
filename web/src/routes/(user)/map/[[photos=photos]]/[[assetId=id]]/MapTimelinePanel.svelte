@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MigrateLibraryAction from '$lib/components/timeline/actions/MigrateLibraryAction.svelte';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
   import type { SelectionBBox } from '$lib/components/shared-components/map/types';
@@ -134,6 +135,7 @@
         <ButtonContextMenu icon={mdiDotsVertical} title={$t('menu')}>
           <DownloadAction menuItem />
           <ActionMenuItem action={StackActions.Stack} />
+        <MigrateLibraryAction />
           <ActionMenuItem action={StackActions.Unstack} />
           {#if isLinkActionAvailable}
             <LinkLivePhotoAction

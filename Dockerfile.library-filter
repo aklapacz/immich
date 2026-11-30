@@ -10,6 +10,9 @@ RUN pnpm --config.verify-deps-before-run=false --filter @immich/sdk build && pnp
 RUN pnpm --config.verify-deps-before-run=false --filter immich build && pnpm --config.verify-deps-before-run=false --filter immich-web build
 
 FROM ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/immich-migration && /opt/immich-migration/bin/pip install --no-cache-dir smbprotocol==1.15.0
+COPY deployment/library-access/migration-copy.py /opt/immich-migration/copy.py
 COPY --from=compiled /usr/src/app/server/dist /usr/src/app/server/dist
 COPY --from=compiled /usr/src/app/web/build /build/www
 LABEL org.opencontainers.image.description="Immich v3.3.5 with per-user browser timeline library filter"

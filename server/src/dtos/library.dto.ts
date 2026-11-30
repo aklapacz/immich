@@ -13,6 +13,17 @@ export const LibraryAccessResponseSchema = z.object({
 export class LibraryAccessResponseDto extends createZodDto(LibraryAccessResponseSchema) {}
 export class UpdateLibraryAccessDto extends createZodDto(z.object({ userIds: z.array(z.uuidv4()).max(10_000) })) {}
 
+export class MigrationSelectionDto extends createZodDto(z.object({ assetIds: z.array(z.uuidv4()).nonempty() })) {}
+
+export class MigrateLibraryAssetsDto extends createZodDto(
+  z.object({
+    assetIds: z.array(z.uuidv4()).nonempty(),
+    libraryId: z.uuidv4().nullable(),
+    importPath: z.string().nullable(),
+    customName: z.string().max(255).default(''),
+  }),
+) {}
+
 const stringArrayMax128 = z
   .array(z.string())
   .max(128)

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Insertable } from 'kysely';
-import { R_OK } from 'node:constants';
+import { R_OK, W_OK, X_OK } from 'node:constants';
 import { Stats } from 'node:fs';
 import path, { isAbsolute, parse } from 'node:path';
 import picomatch from 'picomatch';
@@ -38,6 +38,26 @@ import { batched, findOrFail, handlePromiseError } from 'src/utils/misc.js';
 
 @Injectable()
 export class LibraryService extends BaseService {
+  async getMigrationDestinations(userId: string, ids?: string[]) {
+    const destinations: { libraryId: string | null; name: string; importPath: string | null; unavailable?: string }[] = [
+      { libraryId: null, name: 'Internal library', importPath: null },
+    ];
+    for (const library of await this.libraryRepository.getVisible(userId)) {
+      if (library.ownerId !== userId) {
+        continue;
+      }
+      for (const importPath of library.importPaths) {
+        if (await this.storageRepository.checkFileExists(importPath, W_OK | X_OK)) {
+          destinations.push({ libraryId: library.id, name: library.name, importPath });
+        } else if (ids) {
+          destinations.push({ libraryId: library.id, name: library.name, importPath, unavailable: 'Kein Schreibzugriff' });
+        }
+      }
+    }
+    if (!ids) return destinations;
+    const sources = await this.libraryRepository.getMigrationSourceLibraries(userId, ids);
+    return destinations.filter((entry) => !sources.includes(entry.libraryId));
+  }
   async getAccess(id: string) {
     await findOrFail(() => this.libraryRepository.get(id), 'Library');
     return this.libraryRepository.getAccess(id);

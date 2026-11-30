@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MigrateLibraryAction from '$lib/components/timeline/actions/MigrateLibraryAction.svelte';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import ArchiveAction from '$lib/components/asset-viewer/actions/ArchiveAction.svelte';
@@ -127,6 +128,7 @@
 
         <ActionMenuItem action={Actions.Download} />
         <ActionMenuItem action={Actions.DownloadOriginal} />
+        {#if isOwner && !asset.isTrashed}<MigrateLibraryAction assetId={asset.id} />{/if}
 
         {#if !isLocked && asset.isTrashed}
           <RestoreAction {asset} {onAction} />
