@@ -169,6 +169,7 @@ export class ServerService extends BaseService {
     return {
       video: Object.keys(mimeTypes.video),
       image: Object.keys(mimeTypes.image),
+      track: Object.keys(mimeTypes.track),
       sidecar: Object.keys(mimeTypes.sidecar),
     };
   }

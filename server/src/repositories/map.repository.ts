@@ -86,7 +86,8 @@ export class MapRepository {
       .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
       .$if(hasLibraryFilter(filter), (qb) => qb.where(libraryFilterExpression(filter)))
       .where('album_asset.albumId', '=', albumId)
-      .execute();
+      .execute()
+      .then((rows) => rows.map(({ trackSegments, ...marker }) => trackSegments ? { ...marker, trackSegments } : marker));
   }
 
   @GenerateSql({ params: [DummyValue.UUID, [DummyValue.UUID], [DummyValue.UUID]] })
@@ -132,7 +133,8 @@ export class MapRepository {
 
         return eb.or(expression);
       })
-      .execute();
+      .execute()
+      .then((rows) => rows.map(({ trackSegments, ...marker }) => trackSegments ? { ...marker, trackSegments } : marker));
   }
 
   private mapMarkersQuery() {
@@ -149,6 +151,7 @@ export class MapRepository {
       .orderBy('fileCreatedAt', 'desc')
       .select([
         'id',
+        sql<number[][][] | null>`"asset_exif"."trackSegments"::json`.as('trackSegments'),
         'asset_exif.latitude as lat',
         'asset_exif.longitude as lon',
         'asset_exif.city',

@@ -21,7 +21,6 @@ import {
 } from 'src/dtos/library.dto.js';
 import {
   AssetStatus,
-  AssetType,
   ChecksumAlgorithm,
   CronJob,
   DatabaseLock,
@@ -56,7 +55,7 @@ export class LibraryService extends BaseService {
     }
     if (!ids) return destinations;
     const sources = await this.libraryRepository.getMigrationSourceLibraries(userId, ids);
-    return destinations.filter((entry) => !sources.includes(entry.libraryId));
+    return destinations.filter((entry) => sources.some((source) => source !== entry.libraryId));
   }
   async getAccess(id: string) {
     await findOrFail(() => this.libraryRepository.get(id), 'Library');
@@ -450,7 +449,7 @@ export class LibraryService extends BaseService {
       fileCreatedAt: stat.mtime,
       fileModifiedAt: stat.mtime,
       localDateTime: stat.mtime,
-      type: mimeTypes.isVideo(assetPath) ? AssetType.Video : AssetType.Image,
+      type: mimeTypes.assetType(assetPath),
       originalFileName: parse(assetPath).base,
       isExternal: true,
       livePhotoVideoId: null,

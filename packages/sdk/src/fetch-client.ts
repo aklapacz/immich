@@ -946,6 +946,7 @@ export type BulkIdResponseDto = {
     success: boolean;
 };
 export type MapMarkerResponseDto = {
+    trackSegments?: number[][][] | null;
     /** City name */
     city: string | null;
     /** Country name */
@@ -2848,6 +2849,7 @@ export type LicenseKeyDto = {
     licenseKey: string;
 };
 export type ServerMediaTypesResponseDto = {
+    track?: string[];
     /** Supported image MIME types */
     image: string[];
     /** Supported sidecar MIME types */
@@ -8327,6 +8329,7 @@ export enum PersonUserRole {
     Admin = "admin"
 }
 export enum AssetTypeEnum {
+    Track = "TRACK",
     Image = "IMAGE",
     Video = "VIDEO",
     Audio = "AUDIO",

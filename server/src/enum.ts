@@ -38,6 +38,7 @@ export enum ImmichQuery {
 export enum AssetType {
   Image = 'IMAGE',
   Video = 'VIDEO',
+  Track = 'TRACK',
   Audio = 'AUDIO',
   Other = 'OTHER',
 }

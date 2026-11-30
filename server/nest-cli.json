@@ -4,6 +4,7 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": false,
+    "assets": ["utils/gpx.py"],
     "plugins": [
       {
         "name": "@nestjs/swagger",

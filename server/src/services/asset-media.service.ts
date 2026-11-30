@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { readGpx } from 'src/utils/gpx.js';
 import sanitize from 'sanitize-filename';
 import type { UploadFile, UploadRequest } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
@@ -21,6 +22,7 @@ import { AssetDownloadOriginalDto } from 'src/dtos/asset.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import {
   AssetFileType,
+  AssetType,
   AssetVisibility,
   CacheControl,
   ChecksumAlgorithm,
@@ -138,6 +140,17 @@ export class AssetMediaService extends BaseService {
       });
 
       this.requireQuota(auth, file.size);
+      if (mimeTypes.assetType(file.originalPath) === AssetType.Track) {
+        try {
+          await readGpx(file.originalPath);
+        } catch {
+          throw new BadRequestException('Invalid GPX or track limit exceeded (32 MiB, 100000 points)');
+        }
+      }
+
+      if (dto.livePhotoVideoId && mimeTypes.assetType(file.originalPath) === AssetType.Track) {
+        throw new BadRequestException('A track cannot be a Live Photo');
+      }
 
       if (dto.livePhotoVideoId) {
         await onBeforeLink(

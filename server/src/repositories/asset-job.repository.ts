@@ -188,6 +188,7 @@ export class AssetJobRepository {
   private assetsWithPreviews() {
     return this.db
       .selectFrom('asset')
+      .where('asset.type', '!=', AssetType.Track)
       .where(requestLibraryAccess('asset'))
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .where('asset.deletedAt', 'is', null)
@@ -233,6 +234,7 @@ export class AssetJobRepository {
   getForClipEncoding(id: string) {
     return this.db
       .selectFrom('asset')
+      .where('asset.type', '!=', AssetType.Track)
       .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.visibility'])
       .select((eb) => withFiles(eb, AssetFileType.Preview))
@@ -244,6 +246,7 @@ export class AssetJobRepository {
   getForDetectFacesJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .where('asset.type', '!=', AssetType.Track)
       .where(requestLibraryAccess('asset'))
       .select(['asset.id', 'asset.visibility'])
       .$call(withExifInner)
@@ -267,6 +270,7 @@ export class AssetJobRepository {
   getForOcr(id: string) {
     return this.db
       .selectFrom('asset')
+      .where('asset.type', '!=', AssetType.Track)
       .where(requestLibraryAccess('asset'))
       .select((eb) => ['asset.visibility', withFilePath(eb, AssetFileType.Preview).as('previewFile')])
       .where('asset.id', '=', id)
@@ -481,6 +485,7 @@ export class AssetJobRepository {
   streamForOcrJob(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .where('asset.type', '!=', AssetType.Track)
       .where(requestLibraryAccess('asset'))
       .select(['asset.id'])
       .$if(!force, (qb) =>

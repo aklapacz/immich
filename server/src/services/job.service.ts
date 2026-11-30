@@ -175,7 +175,7 @@ export class JobService extends BaseService {
           break;
         }
 
-        const jobs: JobItem[] = [
+        const jobs: JobItem[] = asset.type === AssetType.Track ? [] : [
           { name: JobName.SmartSearch, data: item.data },
           { name: JobName.AssetDetectFaces, data: item.data },
           { name: JobName.Ocr, data: item.data },
