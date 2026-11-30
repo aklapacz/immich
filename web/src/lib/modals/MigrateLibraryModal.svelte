@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
 
   type Destination = { libraryId: string | null; importPath: string | null; name: string; unavailable?: string };
-  type Result = { ids: string[]; moved: boolean; message?: string };
+  type Result = { ids: string[]; moved: boolean; skipped?: boolean; message?: string };
   let { ids, onClose }: { ids: string[]; onClose: (changed: boolean) => void } = $props();
   let destinations = $state<Destination[]>([]);
   let destination = $state<Destination>();
@@ -58,6 +58,8 @@
   submitText={results ? 'Close' : 'Move'} disabled={busy || !destination} size="small">
   {#if results}
     <p>{results.filter((r) => r.moved).reduce((count, r) => count + r.ids.length, 0)} assets moved.</p>
+    {@const skipped = results.filter((r) => r.skipped).reduce((count, r) => count + r.ids.length, 0)}
+    {#if skipped}<p>{skipped} already in the destination library.</p>{/if}
     {#each results.filter((r) => r.message) as group}
       <p>{group.ids.join(', ')} — {group.message}</p>
     {/each}

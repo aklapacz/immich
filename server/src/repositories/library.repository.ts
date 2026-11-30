@@ -41,8 +41,20 @@ export class LibraryRepository {
   }
 
   async getMigrationSourceLibraries(ownerId: string, ids: string[]) {
+    const selected = this.db.selectFrom('asset')
+      .where('ownerId', '=', ownerId).where('deletedAt', 'is', null).where('id', 'in', ids);
+    const members = this.db.selectFrom('asset')
+      .where('ownerId', '=', ownerId).where('deletedAt', 'is', null)
+      .where((eb) => eb.or([
+        eb('id', 'in', ids),
+        eb('stackId', 'in', selected.select('stackId')),
+      ]));
     const rows = await this.db.selectFrom('asset').select('libraryId').distinct()
-      .where('ownerId', '=', ownerId).where('id', 'in', ids).where('deletedAt', 'is', null).execute();
+      .where('ownerId', '=', ownerId).where('deletedAt', 'is', null)
+      .where((eb) => eb.or([
+        eb('id', 'in', members.select('id')),
+        eb('id', 'in', members.select('livePhotoVideoId')),
+      ])).execute();
     return rows.map((row) => row.libraryId);
   }
 

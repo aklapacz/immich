@@ -280,12 +280,14 @@ export class StorageTemplateService extends BaseService {
     const user = await this.userRepository.get(ownerId, {});
     const storageLabel = user?.storageLabel ?? null;
     const done = new Set<string>();
-    const results: { ids: string[]; moved: boolean; message?: string }[] = [];
+    const results: { ids: string[]; moved: boolean; skipped?: boolean; message?: string }[] = [];
     for (const id of new Set(dto.assetIds)) {
       if (done.has(id)) {
         continue;
       }
       let ids = [id];
+      let pendingIds = ids;
+      let skippedIds: string[] = [];
       const staged: Awaited<ReturnType<typeof stageMigrationFile>>[] = [];
       let committed = false;
       let awaitingCommit = false;
@@ -336,11 +338,12 @@ export class StorageTemplateService extends BaseService {
             throw new Error('Group contains an unavailable asset');
           }
           ids = assets.map((a) => a.id);
+          pendingIds = ids;
           await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
-          for (const asset of assets) {
-            if (asset.libraryId === dto.libraryId) {
-              throw new Error('Asset already belongs to this library');
-            }
+          const pending = assets.filter((asset) => asset.libraryId !== dto.libraryId);
+          pendingIds = pending.map((asset) => asset.id);
+          skippedIds = assets.filter((asset) => asset.libraryId === dto.libraryId).map((asset) => asset.id);
+          for (const asset of pending) {
             const parent = motionParents.get(asset.id) ?? asset;
             const filename = asset.originalFileName;
             if (!filename || /[/\\\\]/u.test(filename) || ['.', '..'].includes(filename)) {
@@ -507,7 +510,7 @@ export class StorageTemplateService extends BaseService {
         for (const move of staged) {
           await move.finish();
         }
-        results.push({ ids, moved: true });
+        if (pendingIds.length) results.push({ ids: pendingIds, moved: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const cleanupErrors: string[] = [];
@@ -523,8 +526,9 @@ export class StorageTemplateService extends BaseService {
         if (awaitingCommit && !committed)
           cleanupErrors.push('Commit outcome requires verification. Both file locations were retained.');
         if (committed) cleanupErrors.push('Destination recorded. Source cleanup is incomplete.');
-        results.push({ ids, moved: committed, message: [message, ...cleanupErrors].join('; ') });
+        results.push({ ids: pendingIds, moved: committed, message: [message, ...cleanupErrors].join('; ') });
       }
+      if (skippedIds.length) results.push({ ids: skippedIds, moved: false, skipped: true });
       for (const member of ids) done.add(member);
     }
     return results;
