@@ -1,3 +1,4 @@
+import { readGpx } from 'src/utils/gpx.js';
 import { Injectable } from '@nestjs/common';
 import { ContainerDirectoryItem, ExifDateTime, Tags } from 'exiftool-vendored';
 import { Insertable } from 'kysely';
@@ -233,6 +234,19 @@ export class MetadataService extends BaseService {
     ]);
 
     if (!asset) {
+      return;
+    }
+
+    if (asset.type === AssetType.Track) {
+      const [segments, stats] = await Promise.all([readGpx(asset.originalPath), this.storageRepository.stat(asset.originalPath)]);
+      const [longitude, latitude] = segments[0][0];
+      await this.assetRepository.upsertExif({
+        exif: { assetId: asset.id, trackSegments: JSON.stringify(segments), longitude, latitude, fileSizeInByte: stats.size },
+        lockedPropertiesBehavior: 'override',
+      });
+      await this.assetRepository.update({ id: asset.id, width: 256, height: 256, fileModifiedAt: stats.mtime });
+      await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
+      await this.eventRepository.emit('AssetMetadataExtracted', { assetId: asset.id, userId: asset.ownerId, source: data.source });
       return;
     }
 

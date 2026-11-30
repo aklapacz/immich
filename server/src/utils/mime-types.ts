@@ -142,7 +142,8 @@ const sidecar: Record<string, string[]> = {
   '.xmp': ['application/xml', 'text/xml'],
 };
 
-const types = { ...image, ...video, ...sidecar };
+const track = { '.gpx': ['application/gpx+xml'] };
+const types: Record<string, string[]> = { ...track, ...image, ...video, ...sidecar };
 
 const isType = (filename: string, r: Record<string, string[]>) =>
   Object.hasOwn(r, getFilenameExtension(filename).toLowerCase());
@@ -158,13 +159,14 @@ const toExtension = (mimeType: string) => {
 
 export const mimeTypes = {
   image,
+  track,
   profile,
   sidecar,
   video,
   raw,
   webUnsupportedImage,
 
-  isAsset: (filename: string) => isType(filename, image) || isType(filename, video),
+  isAsset: (filename: string) => isType(filename, image) || isType(filename, video) || isType(filename, track),
   isImage: (filename: string) => isType(filename, image),
   isWebSupportedImage: (filename: string) => isType(filename, webSupportedImage),
   isHeifImage: (filename: string) => isType(filename, heifImage),
@@ -179,6 +181,7 @@ export const mimeTypes = {
   /** return an extension (including a leading `.`) for a mime-type */
   toExtension,
   assetType: (filename: string) => {
+    if (isType(filename, track)) return AssetType.Track;
     const contentType = lookup(filename);
     if (contentType.startsWith('image/')) {
       return AssetType.Image;
@@ -190,5 +193,5 @@ export const mimeTypes = {
 
     return AssetType.Other;
   },
-  getSupportedFileExtensions: () => [...Object.keys(image), ...Object.keys(video)],
+  getSupportedFileExtensions: () => [...Object.keys(image), ...Object.keys(video), ...Object.keys(track)],
 };

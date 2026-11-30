@@ -1,3 +1,4 @@
+import { trackPreview } from 'src/utils/gpx.js';
 import { Injectable } from '@nestjs/common';
 import type {
   AudioStreamInfo,
@@ -207,7 +208,7 @@ export class MediaService extends BaseService {
     if (asset.type === AssetType.Video || asset.originalFileName.toLowerCase().endsWith('.gif')) {
       this.logger.verbose(`Thumbnail generation for video ${id} ${asset.originalPath}`);
       generated = await this.generateVideoThumbnails(asset, config);
-    } else if (asset.type === AssetType.Image) {
+    } else if (asset.type === AssetType.Image || asset.type === AssetType.Track) {
       this.logger.verbose(`Thumbnail generation for image ${id} ${asset.originalPath}`);
       generated = await this.generateImageThumbnails(asset, config);
     } else {
@@ -254,6 +255,12 @@ export class MediaService extends BaseService {
   }
 
   private async extractOriginalImage(asset: ThumbnailAsset, image: SystemConfig['image'], useEdits = false) {
+    if (asset.type === AssetType.Track) {
+      if (!asset.exifInfo.trackSegments) throw new Error('GPX metadata is missing');
+      const svg = trackPreview(JSON.parse(asset.exifInfo.trackSegments));
+      const decoded = await this.decodeImage(svg, asset.exifInfo);
+      return { ...decoded, extracted: null, convertFullsize: false, generateFullsize: false, isTransparent: false };
+    }
     const isExtractEmbedded = image.extractEmbedded && mimeTypes.isRaw(asset.originalFileName);
     const extracted = isExtractEmbedded ? await this.extractImage(asset.originalPath, image.preview.size) : null;
     const isGenerateFullsize =

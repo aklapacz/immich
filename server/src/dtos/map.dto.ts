@@ -32,6 +32,7 @@ const MapMarkerSchema = z
 
 const MapMarkerResponseSchema = z
   .object({
+    trackSegments: z.array(z.array(z.array(z.number()))).nullable().optional(),
     id: z.uuidv4().describe('Asset ID'),
     lat: z.number().meta({ format: 'double' }).describe('Latitude'),
     lon: z.number().meta({ format: 'double' }).describe('Longitude'),

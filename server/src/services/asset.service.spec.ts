@@ -25,6 +25,7 @@ const stats: AssetStats = {
   [AssetType.Video]: 23,
   [AssetType.Audio]: 0,
   [AssetType.Other]: 0,
+  [AssetType.Track]: 0,
 };
 
 const statResponse: AssetStatsResponseDto = {

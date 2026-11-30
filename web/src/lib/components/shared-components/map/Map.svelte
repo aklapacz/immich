@@ -20,7 +20,7 @@
   import { getMapMarkers, type MapMarkerResponseDto } from '@immich/sdk';
   import { Alert, Container, Icon, modalManager, Text, Theme, themeManager } from '@immich/ui';
   import { mdiCog, mdiImageMultiple, mdiMap, mdiMapMarker } from '@mdi/js';
-  import type { Feature, GeoJsonProperties, Geometry, Point } from 'geojson';
+  import type { Feature, FeatureCollection, GeoJsonProperties, Geometry, MultiLineString, Point } from 'geojson';
   import { isEqual, omit } from 'lodash-es';
   import { DateTime, Duration } from 'luxon';
   import {
@@ -104,6 +104,9 @@
     const bounds = new LngLatBounds();
     for (const marker of mapMarkers) {
       bounds.extend([marker.lon, marker.lat]);
+      for (const segment of marker.trackSegments ?? []) {
+        for (const [lon, lat] of segment) bounds.extend([lon, lat]);
+      }
     }
     return bounds;
   })();
@@ -391,8 +394,44 @@
     }
   };
 
+  $effect(() => {
+    const currentMap = map;
+    if (!currentMap) return;
+    const tracks: FeatureCollection<MultiLineString> = {
+      type: 'FeatureCollection',
+      features: (mapMarkers ?? []).flatMap(({ id, trackSegments }) => trackSegments?.length ? [{
+        type: 'Feature' as const,
+        properties: { id, color: ['#d4491d', '#1565c0', '#00836d', '#ab47bc', '#a96f00'][Number.parseInt(id.slice(-6), 16) % 5] },
+        geometry: { type: 'MultiLineString' as const, coordinates: trackSegments },
+      }] : []),
+    };
+    const draw = () => {
+      if (!currentMap.isStyleLoaded()) return;
+      const source = currentMap.getSource('gpx-tracks') as GeoJSONSource | undefined;
+      if (source) {
+        source.setData(tracks);
+      } else {
+        currentMap.addSource('gpx-tracks', { type: 'geojson', data: tracks });
+        currentMap.addLayer({
+          id: 'gpx-track-lines',
+          type: 'line',
+          source: 'gpx-tracks',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 },
+        });
+      }
+    };
+    draw();
+    currentMap.on('style.load', draw);
+    if (!currentMap.isStyleLoaded()) currentMap.once('idle', draw);
+    return () => {
+      currentMap.off('style.load', draw);
+      currentMap.off('idle', draw);
+    };
+  });
+
   const onAssetsChanged = async () => {
-    mapMarkers = await loadMapMarkers();
+    if (loadsOwnMarkers) mapMarkers = await loadMapMarkers();
   };
 </script>
 
@@ -462,7 +501,7 @@
       <GeoJSON
         data={{
           type: 'FeatureCollection',
-          features: mapMarkers?.map((marker) => asFeature(marker)) ?? [],
+          features: mapMarkers?.filter((marker) => !marker.trackSegments).map((marker) => asFeature(marker)) ?? [],
         }}
         id="geojson"
         cluster={{ radius: 35, maxZoom: 18 }}

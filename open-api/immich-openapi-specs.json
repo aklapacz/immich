@@ -21472,6 +21472,7 @@
         "enum": [
           "IMAGE",
           "VIDEO",
+          "TRACK",
           "AUDIO",
           "OTHER"
         ],
@@ -23226,6 +23227,19 @@
             "description": "State/Province name",
             "nullable": true,
             "type": "string"
+          },
+          "trackSegments": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
           }
         },
         "required": [
@@ -27928,6 +27942,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "track": {
+            "type": "array",
+            "description": "Supported track extensions",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

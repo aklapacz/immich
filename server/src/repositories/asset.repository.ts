@@ -278,6 +278,7 @@ export class AssetRepository {
           return {
             ...removeUndefinedKeys(
               {
+                trackSegments: updateLocked('trackSegments'),
                 description: ref('description'),
                 exifImageWidth: ref('exifImageWidth'),
                 exifImageHeight: ref('exifImageHeight'),
@@ -751,6 +752,7 @@ export class AssetRepository {
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Image).as(AssetType.Image))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Video).as(AssetType.Video))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Other).as(AssetType.Other))
+      .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Track).as(AssetType.Track))
       .where('ownerId', '=', asUuid(ownerId))
       .$if(visibility === undefined, withDefaultVisibility)
       .$if(!!visibility, (qb) => qb.where('asset.visibility', '=', visibility!))

@@ -107,6 +107,7 @@ const ServerMediaTypesResponseSchema = z
   .object({
     video: z.array(z.string()).describe('Supported video MIME types'),
     image: z.array(z.string()).describe('Supported image MIME types'),
+    track: z.array(z.string()).optional().describe('Supported track extensions'),
     sidecar: z.array(z.string()).describe('Supported sidecar MIME types'),
   })
   .meta({ id: 'ServerMediaTypesResponseDto' });

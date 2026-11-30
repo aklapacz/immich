@@ -682,8 +682,8 @@ export class StorageTemplateService extends BaseService {
     const substitutions: Record<string, string> = {
       filename,
       ext: extension,
-      filetype: asset.type === AssetType.Image ? 'IMG' : 'VID',
-      filetypefull: asset.type === AssetType.Image ? 'IMAGE' : 'VIDEO',
+      filetype: asset.type === AssetType.Track ? 'GPX' : asset.type === AssetType.Image ? 'IMG' : 'VID',
+      filetypefull: asset.type === AssetType.Track ? 'TRACK' : asset.type === AssetType.Image ? 'IMAGE' : 'VIDEO',
       assetId: asset.id,
       assetIdShort: asset.id.slice(-12),
       //just throw into the root if it doesn't belong to an album
