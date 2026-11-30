@@ -238,13 +238,19 @@ export class MetadataService extends BaseService {
     }
 
     if (asset.type === AssetType.Track) {
-      const [segments, stats] = await Promise.all([readGpx(asset.originalPath), this.storageRepository.stat(asset.originalPath)]);
+      const [{ segments, lastPointTime }, stats] = await Promise.all([readGpx(asset.originalPath), this.storageRepository.stat(asset.originalPath)]);
       const [longitude, latitude] = segments[0][0];
+      const recorded = lastPointTime ? DateTime.fromISO(lastPointTime, { setZone: true }) : undefined;
+      const fileCreatedAt = recorded?.toJSDate() ?? stats.mtime;
+      const localDateTime = recorded?.setZone('UTC', { keepLocalTime: true }).toJSDate() ?? fileCreatedAt;
       await this.assetRepository.upsertExif({
-        exif: { assetId: asset.id, trackSegments: JSON.stringify(segments), longitude, latitude, fileSizeInByte: stats.size },
+        exif: {
+          assetId: asset.id, trackSegments: JSON.stringify(segments), longitude, latitude, fileSizeInByte: stats.size,
+          dateTimeOriginal: fileCreatedAt, timeZone: recorded?.zoneName ?? null,
+        },
         lockedPropertiesBehavior: 'override',
       });
-      await this.assetRepository.update({ id: asset.id, width: 256, height: 256, fileModifiedAt: stats.mtime });
+      await this.assetRepository.update({ id: asset.id, width: 256, height: 256, fileCreatedAt, localDateTime, fileModifiedAt: stats.mtime });
       await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
       await this.eventRepository.emit('AssetMetadataExtracted', { assetId: asset.id, userId: asset.ownerId, source: data.source });
       return;

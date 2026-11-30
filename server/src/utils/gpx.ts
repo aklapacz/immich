@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-export async function readGpx(path: string): Promise<[number, number][][]> {
+export async function readGpx(path: string): Promise<{ segments: [number, number][][]; lastPointTime: string | null }> {
   const python = process.platform === 'win32' ? 'python' : 'python3';
   const { stdout } = await run(python, [fileURLToPath(new URL('./gpx.py', import.meta.url)), path], {
     timeout: 30_000,

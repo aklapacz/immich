@@ -1,4 +1,5 @@
 """Read bounded GPX input and emit WGS84 track segments for Immich."""
+from datetime import datetime, timezone
 import json
 import math
 import sys
@@ -12,6 +13,9 @@ def parse(stream):
     segment = None
     namespace = ""
     count = 0
+    time_path = ["gpx", "trk", "trkseg", "trkpt", "time"]
+    time_text = ""
+    last_point_time = None
 
     def reject(*_):
         raise ValueError("GPX document types are unsupported")
@@ -37,14 +41,31 @@ def parse(stream):
                 raise ValueError("GPX exceeds 100000 points")
             segment.append([lon, lat])
 
+    def characters(text):
+        nonlocal time_text
+        if path == time_path and len(time_text) <= 64:
+            time_text += text[:65]
+
     def end(_):
-        nonlocal segment
+        nonlocal segment, time_text, last_point_time
+        if path == time_path:
+            value = time_text.strip()
+            time_text = ""
+            try:
+                if "T" in value and len(value) <= 64:
+                    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    if stamp.tzinfo is None:
+                        stamp = stamp.replace(tzinfo=timezone.utc)
+                    last_point_time = stamp.isoformat(timespec="milliseconds")
+            except ValueError:
+                pass
         if path in (["gpx", "trk", "trkseg"], ["gpx", "rte"]):
             if len(segment) >= 2:
                 lines.append(segment)
             segment = None
         path.pop()
 
+    parser.CharacterDataHandler = characters
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.StartDoctypeDeclHandler = reject
@@ -57,7 +78,7 @@ def parse(stream):
     parser.Parse(b"", True)
     if not lines:
         raise ValueError("GPX contains no drawable track or route")
-    return lines
+    return {"segments": lines, "lastPointTime": last_point_time}
 
 
 if __name__ == "__main__":

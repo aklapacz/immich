@@ -19,7 +19,14 @@ class TrackImportTests(unittest.TestCase):
         track = f"<trk>{segment}{segment}</trk>"
         route = '<rte><rtept lat="45" lon="11"/><rtept lat="46" lon="12"/></rte>'
         lines = read(f'<gpx xmlns="http://www.topografix.com/GPX/1/1">{track}{track}{route}</gpx>')
-        self.assertEqual(lines, [[[12, 47], [13, 48]]] * 4 + [[[11, 45], [12, 46]]])
+        self.assertIsNone(lines["lastPointTime"])
+        self.assertEqual(lines["segments"], [[[12, 47], [13, 48]]] * 4 + [[[11, 45], [12, 46]]])
+
+    def test_final_recorded_time_across_midnight(self):
+        points = "".join(f'<trkpt lat="47" lon="12"><time>{stamp}</time></trkpt>'
+                         for stamp in ("2026-10-31T23:59:00+01:00", "2026-11-01T00:02:00+01:00", "invalid"))
+        result = read(f'<gpx><trk><trkseg>{points}</trkseg></trk><metadata><time>2030-01-01T12:00:00Z</time></metadata></gpx>')
+        self.assertEqual(result["lastPointTime"], "2026-11-01T00:02:00.000+01:00")
 
     def test_invalid_inputs(self):
         for body in [
