@@ -55,7 +55,7 @@ export class LibraryService extends BaseService {
     }
     if (!ids) return destinations;
     const sources = await this.libraryRepository.getMigrationSourceLibraries(userId, ids);
-    return destinations.filter((entry) => !sources.includes(entry.libraryId));
+    return destinations.filter((entry) => sources.some((source) => source !== entry.libraryId));
   }
   async getAccess(id: string) {
     await findOrFail(() => this.libraryRepository.get(id), 'Library');
